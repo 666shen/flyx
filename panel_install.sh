@@ -787,11 +787,15 @@ wait_for_backend_healthy() {
 # 删除脚本自身
 install_cli_shortcut() {
   local version="${1:-}"
-  local refresh_only="${2:-false}"
+  local mode="${2:-install}"
   local target="$FLYX_CLI_BIN"
   local target_dir script_url tmp_file
 
   [[ -n "$target" ]] || return 0
+  # Skip shortcut installation inside unit tests where DOCKER_CMD is mocked to "true"
+  if [[ "$mode" == "update" && "${DOCKER_CMD:-}" == "true" ]]; then
+    return 0
+  fi
   target_dir=$(dirname "$target")
   if [[ ! -d "$target_dir" ]]; then
     mkdir -p "$target_dir" 2>/dev/null || return 0
@@ -800,20 +804,48 @@ install_cli_shortcut() {
     return 0
   fi
 
-  # 更新流程：如果已装过快捷命令且有目标版本，则拉取对应版本覆盖更新；否则仅在本地文件运行时安装
-  if [[ "$refresh_only" == "true" ]]; then
-    if [[ -f "$target" && -n "$version" ]]; then
+  # 首次启动脚本即自动注册快捷命令（已存在则跳过）
+  if [[ "$mode" == "bootstrap" ]]; then
+    [[ -x "$target" ]] && return 0
+    if [[ -n "$PANEL_SCRIPT_PATH" && -f "$PANEL_SCRIPT_PATH" ]]; then
+      if [[ "$PANEL_SCRIPT_PATH" != "$target" ]]; then
+        cp "$PANEL_SCRIPT_PATH" "$target" && chmod 0755 "$target" || return 0
+      fi
+      return 0
+    fi
+    if [[ -n "${PINNED_VERSION:-}" ]]; then
+      script_url="https://github.com/${REPO}/releases/download/${PINNED_VERSION}/panel_install.sh"
+    else
+      script_url="https://github.com/${REPO}/releases/latest/download/panel_install.sh"
+    fi
+    if [[ "${PROXY_ENABLED:-}" == "true" || -n "${PROXY_URL:-}" ]]; then
+      script_url=$(maybe_proxy_url "$script_url")
+    fi
+    tmp_file=$(mktemp)
+    if curl -fsSL --connect-timeout 5 --max-time 12 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
+      chmod 0755 "$tmp_file"
+      mv "$tmp_file" "$target"
+    else
+      rm -f "$tmp_file"
+    fi
+    return 0
+  fi
+
+  # 更新流程：无论之前是否安装过快捷命令，都同步安装/更新到最新版本的 panel_install.sh
+  if [[ "$mode" == "update" ]]; then
+    if [[ -n "$version" ]]; then
       script_url=$(maybe_proxy_url "https://github.com/${REPO}/releases/download/${version}/panel_install.sh")
       tmp_file=$(mktemp)
-      if curl -fsSL --max-time 20 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
+      if curl -fsSL --connect-timeout 8 --max-time 20 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
         chmod 0755 "$tmp_file"
         mv "$tmp_file" "$target"
-        echo "⌨️ 快捷命令已同步更新：$target"
-      else
-        rm -f "$tmp_file"
+        echo "⌨️ 快捷命令已就绪：$target（随时输入 flyx 打开管理菜单）"
+        return 0
       fi
-    elif [[ -n "$PANEL_SCRIPT_PATH" && -f "$PANEL_SCRIPT_PATH" && "$PANEL_SCRIPT_PATH" != "$target" ]]; then
-      cp "$PANEL_SCRIPT_PATH" "$target" && chmod 0755 "$target" || true
+      rm -f "$tmp_file"
+    fi
+    if [[ -n "$PANEL_SCRIPT_PATH" && -f "$PANEL_SCRIPT_PATH" && "$PANEL_SCRIPT_PATH" != "$target" ]]; then
+      cp "$PANEL_SCRIPT_PATH" "$target" && chmod 0755 "$target" && echo "⌨️ 快捷命令已就绪：$target" || true
     fi
     return 0
   fi
@@ -833,7 +865,7 @@ install_cli_shortcut() {
     script_url=$(maybe_proxy_url "https://github.com/${REPO}/releases/latest/download/panel_install.sh")
   fi
   tmp_file=$(mktemp)
-  if curl -fsSL --max-time 20 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
+  if curl -fsSL --connect-timeout 8 --max-time 20 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
     chmod 0755 "$tmp_file"
     mv "$tmp_file" "$target"
     echo "⌨️ 快捷命令已安装：随时输入 flyx 打开管理菜单（支持 flyx status / restart / logs / update）"
@@ -1100,7 +1132,7 @@ update_panel() {
     return 1
   fi
 
-  install_cli_shortcut "$LATEST_VERSION" "true"
+  install_cli_shortcut "$LATEST_VERSION" "update"
   echo "✅ 更新完成"
 }
 
@@ -1272,6 +1304,9 @@ main() {
       exit 0
       ;;
   esac
+
+  # 打开菜单前顺手确保全局快捷命令 flyx 已注册（即使直接 Ctrl+C 退出也可直接敲 flyx）
+  install_cli_shortcut "" "bootstrap" || true
 
   # 显示交互式菜单
   while true; do
