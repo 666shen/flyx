@@ -19,7 +19,13 @@ PROXY_URL="${PROXY_URL:-}"
 DEFAULT_PANEL_BACKEND_CONTAINER="flyx-panel-backend"
 DEFAULT_PANEL_POSTGRES_CONTAINER="flyx-panel-postgres"
 DEFAULT_PANEL_DEPLOY_DIR="/opt/flyx-panel"
-PANEL_SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+FLYX_CLI_BIN="${FLYX_CLI_BIN:-/usr/local/bin/flyx}"
+PANEL_SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
+if [[ -f "$PANEL_SCRIPT_SOURCE" ]]; then
+  PANEL_SCRIPT_PATH="$(cd "$(dirname "$PANEL_SCRIPT_SOURCE")" && pwd)/$(basename "$PANEL_SCRIPT_SOURCE")"
+else
+  PANEL_SCRIPT_PATH=""
+fi
 
 # 镜像加速
 maybe_proxy_url() {
@@ -262,14 +268,17 @@ configure_docker_ipv6() {
 # 显示菜单
 show_menu() {
   echo "==============================================="
-  echo "          面板管理脚本"
+  echo "          FLYX 面板管理 (快捷命令: flyx)"
   echo "==============================================="
   echo "请选择操作："
   echo "1. 安装面板"
   echo "2. 更新面板"
   echo "3. 卸载面板"
   echo "4. 迁移到 PostgreSQL"
-  echo "5. 退出"
+  echo "5. 查看状态"
+  echo "6. 重启面板"
+  echo "7. 查看日志"
+  echo "0. 退出"
   echo "==============================================="
 }
 
@@ -776,11 +785,108 @@ wait_for_backend_healthy() {
 }
 
 # 删除脚本自身
-delete_self() {
+install_cli_shortcut() {
+  local version="${1:-}"
+  local refresh_only="${2:-false}"
+  local target="$FLYX_CLI_BIN"
+  local target_dir script_url tmp_file
+
+  [[ -n "$target" ]] || return 0
+  target_dir=$(dirname "$target")
+  if [[ ! -d "$target_dir" ]]; then
+    mkdir -p "$target_dir" 2>/dev/null || return 0
+  fi
+  if [[ ! -w "$target_dir" ]]; then
+    return 0
+  fi
+
+  # 更新流程：如果已装过快捷命令且有目标版本，则拉取对应版本覆盖更新；否则仅在本地文件运行时安装
+  if [[ "$refresh_only" == "true" ]]; then
+    if [[ -f "$target" && -n "$version" ]]; then
+      script_url=$(maybe_proxy_url "https://github.com/${REPO}/releases/download/${version}/panel_install.sh")
+      tmp_file=$(mktemp)
+      if curl -fsSL --max-time 20 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
+        chmod 0755 "$tmp_file"
+        mv "$tmp_file" "$target"
+        echo "⌨️ 快捷命令已同步更新：$target"
+      else
+        rm -f "$tmp_file"
+      fi
+    elif [[ -n "$PANEL_SCRIPT_PATH" && -f "$PANEL_SCRIPT_PATH" && "$PANEL_SCRIPT_PATH" != "$target" ]]; then
+      cp "$PANEL_SCRIPT_PATH" "$target" && chmod 0755 "$target" || true
+    fi
+    return 0
+  fi
+
+  if [[ -n "$PANEL_SCRIPT_PATH" && -f "$PANEL_SCRIPT_PATH" ]]; then
+    if [[ "$PANEL_SCRIPT_PATH" != "$target" ]]; then
+      cp "$PANEL_SCRIPT_PATH" "$target" && chmod 0755 "$target" || return 0
+    fi
+    echo "⌨️ 快捷命令已安装：随时输入 flyx 打开管理菜单（支持 flyx status / restart / logs / update）"
+    return 0
+  fi
+
+  # 通过 bash <(curl ...) 管道运行时，下载一份持久化到 /usr/local/bin/flyx
+  if [[ -n "$version" ]]; then
+    script_url=$(maybe_proxy_url "https://github.com/${REPO}/releases/download/${version}/panel_install.sh")
+  else
+    script_url=$(maybe_proxy_url "https://github.com/${REPO}/releases/latest/download/panel_install.sh")
+  fi
+  tmp_file=$(mktemp)
+  if curl -fsSL --max-time 20 -o "$tmp_file" "$script_url" 2>/dev/null && head -n 1 "$tmp_file" | grep -q '^#!'; then
+    chmod 0755 "$tmp_file"
+    mv "$tmp_file" "$target"
+    echo "⌨️ 快捷命令已安装：随时输入 flyx 打开管理菜单（支持 flyx status / restart / logs / update）"
+  else
+    rm -f "$tmp_file"
+    echo "⚠️ 未能自动安装快捷命令 $target，可稍后手动下载 panel_install.sh 到该路径"
+  fi
+}
+
+remove_cli_shortcut() {
+  if [[ -n "$FLYX_CLI_BIN" && -f "$FLYX_CLI_BIN" ]]; then
+    rm -f "$FLYX_CLI_BIN" && echo "🧹 已移除快捷命令: $FLYX_CLI_BIN" || true
+  fi
+}
+
+show_panel_status() {
+  check_docker
+  resolve_panel_deployment || return 1
+  local version frontend_port backend_port
+  version=$(get_env_var FLYX_VERSION)
+  frontend_port=$(get_env_var FRONTEND_PORT)
+  backend_port=$(get_env_var BACKEND_PORT)
+  echo "📂 部署目录: $PANEL_DEPLOY_DIR"
+  echo "🏷️  面板版本: ${version:-unknown}"
+  [[ -n "$frontend_port" ]] && echo "🌐 前端端口: $frontend_port  后端端口: ${backend_port:-6365}"
   echo ""
-  echo "🗑️ 操作已完成，正在清理脚本文件..."
+  run_panel_compose ps
+}
+
+restart_panel() {
+  check_docker
+  resolve_panel_deployment || return 1
+  echo "🔄 正在重启面板服务..."
+  run_panel_compose restart
+  echo "✅ 面板已重启"
+}
+
+show_panel_logs() {
+  check_docker
+  resolve_panel_deployment || return 1
+  echo "📜 显示最近 100 行日志（按 Ctrl+C 退出）..."
+  run_panel_compose logs --tail=100 -f
+}
+
+delete_self() {
+  # 保留已安装的全局快捷命令，且在 bash <(curl ...) 进程替换模式下静默跳过
+  if [[ -z "$PANEL_SCRIPT_PATH" || ! -f "$PANEL_SCRIPT_PATH" || "$PANEL_SCRIPT_PATH" == "$FLYX_CLI_BIN" ]]; then
+    return 0
+  fi
+  echo ""
+  echo "🗑️ 操作已完成，正在清理临时脚本文件..."
   sleep 1
-  rm -f "$PANEL_SCRIPT_PATH" && echo "✅ 脚本文件已删除" || echo "❌ 删除脚本文件失败"
+  rm -f "$PANEL_SCRIPT_PATH" && echo "✅ 临时脚本文件已删除" || echo "❌ 删除临时脚本文件失败"
 }
 
 
@@ -931,8 +1037,7 @@ EOF
   echo "📚 文档地址: https://kure29.github.io/flyx/guide/getting-started"
   echo "💡 默认管理员账号: admin_user / admin_user"
   echo "⚠️  登录后请立即修改默认密码！"
-
-
+  install_cli_shortcut "$RESOLVED_VERSION"
 }
 
 # 更新功能
@@ -995,6 +1100,7 @@ update_panel() {
     return 1
   fi
 
+  install_cli_shortcut "$LATEST_VERSION" "true"
   echo "✅ 更新完成"
 }
 
@@ -1122,16 +1228,55 @@ uninstall_panel() {
   $DOCKER_CMD down --rmi all --volumes --remove-orphans
   echo "🧹 删除配置文件..."
   rm -f docker-compose.yml .env
+  remove_cli_shortcut
   echo "✅ 卸载完成"
 }
 
 # 主逻辑
 main() {
+  case "${1:-}" in
+    install)
+      install_panel
+      delete_self
+      exit 0
+      ;;
+    update)
+      update_panel
+      delete_self
+      exit 0
+      ;;
+    uninstall)
+      uninstall_panel
+      delete_self
+      exit 0
+      ;;
+    migrate)
+      migrate_to_postgres
+      delete_self
+      exit 0
+      ;;
+    status)
+      show_panel_status
+      exit 0
+      ;;
+    restart)
+      restart_panel
+      exit 0
+      ;;
+    logs)
+      show_panel_logs
+      exit 0
+      ;;
+    help|-h|--help)
+      echo "用法: flyx [install|update|uninstall|migrate|status|restart|logs]"
+      exit 0
+      ;;
+  esac
 
   # 显示交互式菜单
   while true; do
     show_menu
-    read -p "请输入选项 (1-5): " choice
+    read -p "请输入选项 (0-7): " choice
 
     case $choice in
       1)
@@ -1155,12 +1300,24 @@ main() {
         exit 0
         ;;
       5)
+        show_panel_status
+        exit 0
+        ;;
+      6)
+        restart_panel
+        exit 0
+        ;;
+      7)
+        show_panel_logs
+        exit 0
+        ;;
+      0|q|Q)
         echo "👋 退出脚本"
         delete_self
         exit 0
         ;;
       *)
-        echo "❌ 无效选项，请输入 1-5"
+        echo "❌ 无效选项，请输入 0-7"
         echo ""
         ;;
     esac
@@ -1168,4 +1325,4 @@ main() {
 }
 
 # 执行主函数
-main
+main "$@"
