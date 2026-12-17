@@ -23,9 +23,10 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical } from "lucide-react";
+import { ArrowRight, GripVertical } from "lucide-react";
 
 import { BatchActionResultModal } from "@/components/batch-action-result-modal";
+import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
 import { Chip } from "@/shadcn-bridge/heroui/chip";
 import { Alert } from "@/shadcn-bridge/heroui/alert";
 import { Progress } from "@/shadcn-bridge/heroui/progress";
@@ -51,10 +52,11 @@ import {
 import { ActionSheet } from "@/components/action-sheet";
 import {
   EmptyHint,
-  ListRow,
   PageHeader,
   PageToolbar,
+  RowActionButton,
   SelectionBar,
+  StatusPill,
 } from "@/components/page-kit";
 import {
   buildDiagnosisFallbackResult,
@@ -116,6 +118,7 @@ export default function TunnelPage({
     "tunnel-search-keyword",
     "",
   );
+  const [typeFilter, setTypeFilter] = useState<"all" | "1" | "2">("all");
   const [sheetTunnelId, setSheetTunnelId] = useState<number | null>(null);
 
   // 模态框状态
@@ -1423,31 +1426,54 @@ export default function TunnelPage({
     );
   };
 
+  const nodeMap = new Map(nodes.map((n) => [n.id, n] as const));
   const nodeNameMap = new Map(nodes.map((n) => [n.id, n.name] as const));
-  const describeNodes = (items?: ChainTunnel[]) => {
-    const names = (items ?? []).map(
-      (item) => nodeNameMap.get(item.nodeId) || `#${item.nodeId}`,
-    );
-
-    if (names.length === 0) return "-";
-
-    return names.length > 1 ? `${names[0]} 等 ${names.length} 个` : names[0];
-  };
   const listNodes = (items?: ChainTunnel[]) =>
     (items ?? [])
       .map((item) => nodeNameMap.get(item.nodeId) || `#${item.nodeId}`)
       .join("、") || "-";
-  const describeRoute = (tunnel: Tunnel) => {
-    if (tunnel.type !== 2) return describeNodes(tunnel.inNodeId);
-    const hops = tunnel.chainNodes?.length || 0;
+  const renderNodeChainChips = (items?: ChainTunnel[], emptyLabel = "-") => {
+    const list = items ?? [];
 
-    return [
-      describeNodes(tunnel.inNodeId),
-      ...(hops > 0 ? [`${hops} 跳`] : []),
-      describeNodes(tunnel.outNodeId),
-    ].join(" → ");
+    if (list.length === 0) {
+      return <span className="text-default-400">{emptyLabel}</span>;
+    }
+
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {list.map((item, idx) => {
+          const n = nodeMap.get(item.nodeId);
+          const name = n?.name || `#${item.nodeId}`;
+          const online = n ? n.status === 1 : true;
+
+          return (
+            <span
+              key={`${item.nodeId}-${idx}`}
+              className="inline-flex max-w-[11rem] items-center gap-1 rounded-md border border-border/80 bg-content1 px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+              title={item.connectIp ? `${name} (${item.connectIp})` : name}
+            >
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  online ? "bg-success" : "bg-danger"
+                }`}
+              />
+              <span className="truncate">{name}</span>
+            </span>
+          );
+        })}
+      </div>
+    );
   };
-  const isSearching = searchKeyword.trim() !== "";
+
+  const portForwardCount = sortedTunnels.filter((t) => t.type !== 2).length;
+  const tunnelForwardCount = sortedTunnels.filter((t) => t.type === 2).length;
+  const visibleTunnels =
+    typeFilter === "all"
+      ? sortedTunnels
+      : sortedTunnels.filter((t) =>
+          typeFilter === "2" ? t.type === 2 : t.type !== 2,
+        );
+  const isSearching = searchKeyword.trim() !== "" || typeFilter !== "all";
   const addAction = { key: "add", label: "新建隧道", onPress: handleAdd };
   const sheetTunnel = tunnels.find((t) => t.id === sheetTunnelId) ?? null;
 
@@ -1482,13 +1508,13 @@ export default function TunnelPage({
             },
           ]}
           allSelected={
-            sortedTunnels.length > 0 &&
-            sortedTunnels.every((t) => selectedIds.has(t.id))
+            visibleTunnels.length > 0 &&
+            visibleTunnels.every((t) => selectedIds.has(t.id))
           }
           count={selectedIds.size}
           onExit={toggleSelectMode}
           onToggleAll={() =>
-            sortedTunnels.every((t) => selectedIds.has(t.id))
+            visibleTunnels.every((t) => selectedIds.has(t.id))
               ? deselectAll()
               : selectAll()
           }
@@ -1507,7 +1533,34 @@ export default function TunnelPage({
           primary={embedded ? addAction : undefined}
           search={searchKeyword}
           onSearch={setSearchKeyword}
-        />
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["all", "全部", sortedTunnels.length],
+                ["1", "端口转发", portForwardCount],
+                ["2", "隧道转发", tunnelForwardCount],
+              ] as const
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                aria-pressed={typeFilter === key}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs transition-all ${
+                  typeFilter === key
+                    ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                    : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                }`}
+                type="button"
+                onClick={() => setTypeFilter(key)}
+              >
+                {label}
+                <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+        </PageToolbar>
       )}
 
       {batchProgress.active && (
@@ -1532,7 +1585,7 @@ export default function TunnelPage({
           action={addAction}
           text="还没有隧道。新建一条，选好入口和出口服务器，就能在上面添加转发规则"
         />
-      ) : sortedTunnels.length === 0 ? (
+      ) : visibleTunnels.length === 0 ? (
         <EmptyHint text="没有匹配的隧道" />
       ) : (
         <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
@@ -1540,39 +1593,113 @@ export default function TunnelPage({
             items={sortableTunnelIds}
             strategy={rectSortingStrategy}
           >
-            <div className="flex flex-col">
-              {sortedTunnels.map((tunnel) => {
+            <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
+              {visibleTunnels.map((tunnel) => {
                 const bestExit = tunnel.bestExitState?.enabled
                   ? tunnel.bestExitState
                   : undefined;
+                const isSelected = selectedIds.has(tunnel.id);
+                const isOk = tunnel.status === 1;
+                const hops = tunnel.chainNodes?.length || 0;
+                const firstProto =
+                  tunnel.protocol ||
+                  tunnel.inNodeId?.[0]?.protocol ||
+                  tunnel.outNodeId?.[0]?.protocol ||
+                  "";
+                const activate = () =>
+                  selectMode
+                    ? toggleSelect(tunnel.id)
+                    : setSheetTunnelId(tunnel.id);
 
                 return (
                   <SortableItem key={tunnel.id} id={tunnel.id}>
                     {(listeners) => (
-                      <ListRow
-                        badges={
-                          <>
-                            <Chip
-                              className="shrink-0 whitespace-nowrap"
-                              color="secondary"
-                              size="sm"
-                              variant="flat"
-                            >
+                      <div
+                        aria-pressed={selectMode ? isSelected : undefined}
+                        className={`group flex h-full cursor-pointer flex-col justify-between gap-2.5 rounded-xl border p-3 text-left shadow-[0_1px_2px_rgba(60,42,20,0.04)] transition-all ${
+                          isSelected
+                            ? "border-primary/60 bg-primary-50/75 dark:bg-primary/15"
+                            : !isOk
+                              ? "border-danger/30 bg-danger-50/45 hover:border-danger/50 dark:bg-danger-900/10"
+                              : "border-border bg-content1 hover:border-primary/45 hover:bg-surface-subtle/50"
+                        }`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={activate}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            activate();
+                          }
+                        }}
+                      >
+                        <div className="space-y-2">
+                          {/* Card Header: Name + Drag/Checkbox + Status */}
+                          <div className="flex items-center gap-1.5">
+                            {selectMode && (
+                              <div
+                                className="flex shrink-0"
+                                role="presentation"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Checkbox
+                                  isSelected={isSelected}
+                                  onValueChange={() => toggleSelect(tunnel.id)}
+                                />
+                              </div>
+                            )}
+                            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
+                              {tunnel.name}
+                            </span>
+                            {!isSearching && !selectMode && (
+                              <span
+                                className="cursor-grab touch-none text-default-300 opacity-0 transition-opacity hover:text-default-600 group-hover:opacity-100 active:cursor-grabbing"
+                                title="拖动排序"
+                                {...listeners}
+                              >
+                                <GripVertical className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                            <StatusPill
+                              label={isOk ? "正常" : "不可用"}
+                              status={isOk ? "ok" : "bad"}
+                            />
+                          </div>
+
+                          {/* Spec Chips */}
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Chip color="secondary" size="sm" variant="flat">
                               {getTunnelTypeDisplay(tunnel.type).text}
                             </Chip>
                             {tunnel.engine === "realm" && (
-                              <Chip
-                                className="shrink-0"
-                                color="primary"
-                                size="sm"
-                                variant="flat"
-                              >
+                              <Chip color="primary" size="sm" variant="flat">
                                 realm
                               </Chip>
                             )}
+                            {tunnel.forwardMode === "nftables" && (
+                              <Chip color="primary" size="sm" variant="flat">
+                                nftables
+                              </Chip>
+                            )}
+                            {firstProto && (
+                              <span className="rounded border border-border bg-default-50 px-1.5 py-0 font-mono text-[10px] uppercase text-default-600">
+                                {firstProto}
+                              </span>
+                            )}
+                            <span className="rounded border border-border bg-default-50 px-1.5 py-0 text-[10px] text-default-600">
+                              {tunnel.flow === 2 ? "双向计费" : "单向计费"}
+                              {tunnel.trafficRatio && tunnel.trafficRatio !== 1
+                                ? ` · ${tunnel.trafficRatio}x`
+                                : ""}
+                            </span>
+                            {tunnel.ipPreference && (
+                              <span className="rounded border border-border bg-default-50 px-1.5 py-0 font-mono text-[10px] text-default-500">
+                                {tunnel.ipPreference === "v6" ? "IPv6" : "IPv4"}
+                              </span>
+                            )}
                             {bestExit && (
                               <Chip
-                                className="shrink-0"
                                 color={
                                   bestExit.status === "waiting"
                                     ? "warning"
@@ -1584,28 +1711,74 @@ export default function TunnelPage({
                                 最优出口
                               </Chip>
                             )}
-                          </>
-                        }
-                        meta={describeRoute(tunnel)}
-                        right={
-                          !isSearching && (
-                            <span
-                              className="cursor-grab touch-none p-1 text-default-300 transition-opacity hover:text-default-500 active:cursor-grabbing sm:opacity-0 sm:group-hover:opacity-100"
-                              title="拖动排序"
-                              {...listeners}
-                            >
-                              <GripVertical className="h-4 w-4" />
-                            </span>
-                          )
-                        }
-                        selectMode={selectMode}
-                        selected={selectedIds.has(tunnel.id)}
-                        status={tunnel.status === 1 ? "ok" : "bad"}
-                        statusTitle={tunnel.status === 1 ? "正常" : "不可用"}
-                        title={tunnel.name}
-                        onPress={() => setSheetTunnelId(tunnel.id)}
-                        onSelect={() => toggleSelect(tunnel.id)}
-                      />
+                          </div>
+
+                          {/* Visual Route Topology Box */}
+                          <div className="rounded-lg border border-divider/80 bg-surface-subtle px-2.5 py-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {renderNodeChainChips(tunnel.inNodeId, "无入口")}
+                              {tunnel.type === 2 && (
+                                <>
+                                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                                  {hops > 0 && (
+                                    <>
+                                      <span className="rounded bg-primary-100/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-primary-800 dark:bg-primary/20 dark:text-primary">
+                                        {hops} 跳中继
+                                      </span>
+                                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                                    </>
+                                  )}
+                                  {renderNodeChainChips(
+                                    tunnel.outNodeId,
+                                    "无出口",
+                                  )}
+                                </>
+                              )}
+                            </div>
+                            {tunnel.inIp && (
+                              <div className="mt-1.5 truncate font-mono text-[11px] text-default-500">
+                                入口 IP: {tunnel.inIp}
+                              </div>
+                            )}
+                            {bestExit && (
+                              <div className="mt-1.5">
+                                {renderBestExitState(bestExit)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Card Footer: ID + Inline Actions */}
+                        <div
+                          className="flex items-center justify-between gap-2 border-t border-divider/70 pt-2"
+                          role="presentation"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="font-mono text-[11px] text-default-400">
+                            #{tunnel.id}
+                          </span>
+                          {!selectMode && (
+                            <div className="flex items-center gap-1">
+                              <RowActionButton
+                                onPress={() => handleDiagnose(tunnel)}
+                              >
+                                诊断
+                              </RowActionButton>
+                              <RowActionButton
+                                onPress={() => handleEdit(tunnel)}
+                              >
+                                编辑
+                              </RowActionButton>
+                              <RowActionButton
+                                danger
+                                onPress={() => handleDelete(tunnel)}
+                              >
+                                删除
+                              </RowActionButton>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </SortableItem>
                 );

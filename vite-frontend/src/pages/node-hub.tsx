@@ -60,22 +60,26 @@ export default function NodeHubPage() {
   }, [location.state, location.pathname, navigate]);
 
   return (
-    <AnimatedPage className="px-4 py-6 lg:px-10 lg:py-8">
+    <AnimatedPage className="px-3.5 py-3 lg:px-5 lg:py-3.5">
       <PageHeader
         description={
           tab === "kernels"
             ? "服务器上安装的 Xray / sing-box / Snell 等内核，节点（入站）跑在内核上"
             : "装了 agent 的服务器：实时状态、监控和管理都在这里"
         }
+        extra={
+          <div className="-mb-3">
+            <PageTabs
+              tabs={[
+                { key: "nodes", label: "服务器" },
+                { key: "kernels", label: "内核" },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          </div>
+        }
         title="服务器"
-      />
-      <PageTabs
-        tabs={[
-          { key: "nodes", label: "服务器" },
-          { key: "kernels", label: "内核" },
-        ]}
-        value={tab}
-        onChange={setTab}
       />
       {tab === "kernels" ? (
         <KernelsTab

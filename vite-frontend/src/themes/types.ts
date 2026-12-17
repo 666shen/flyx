@@ -25,6 +25,9 @@ export interface ThemeTokens {
   "--ring"?: string;
   "--content1"?: string;
   "--divider"?: string;
+  "--surface-sidebar"?: string;
+  "--surface-header"?: string;
+  "--surface-subtle"?: string;
 
   /* ── default (neutral) palette ─────────── */
   "--default-50"?: string;

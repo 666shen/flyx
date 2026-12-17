@@ -34,32 +34,38 @@ export interface PageAction {
 export function PageHeader({
   title,
   description,
+  extra,
   primary,
   secondary,
 }: {
   title: string;
   description?: React.ReactNode;
+  /** Optional inline tabs or summary metrics rendered on the same bar. */
+  extra?: React.ReactNode;
   primary?: PageAction;
   /** A second, quieter action left of the primary one. */
   secondary?: PageAction;
 }) {
   return (
-    <div className="mb-6 flex items-center justify-between gap-3">
-      <div className="min-w-0">
-        {/* The help line stays as a tooltip: the page itself shows only
-            its title. */}
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
         <h1
-          className="page-title text-xl font-semibold tracking-tight"
+          className="page-title shrink-0 text-[17px] font-semibold tracking-tight text-foreground"
           title={typeof description === "string" ? description : undefined}
         >
           {title}
         </h1>
+        {extra && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {extra}
+          </div>
+        )}
       </div>
       {(primary || secondary) && (
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {secondary && (
             <Button
-              className="gap-1.5 text-foreground dark:text-foreground"
+              className="h-8 gap-1.5 border-border bg-content1 text-foreground hover:bg-surface-subtle dark:text-foreground"
               isDisabled={secondary.disabled}
               size="sm"
               startContent={secondary.icon}
@@ -71,6 +77,7 @@ export function PageHeader({
           )}
           {primary && (
             <Button
+              className="h-8"
               color="primary"
               isDisabled={primary.disabled}
               size="sm"
@@ -152,7 +159,7 @@ export function PageTabs<T extends string>({
   return (
     <div
       ref={listRef}
-      className="page-tabs mb-4 flex gap-5 overflow-x-auto border-b border-divider scrollbar-hide"
+      className="page-tabs mb-3 flex gap-1.5 overflow-x-auto scrollbar-hide"
       data-indicator={pill ? (moving ? "moving" : "ready") : undefined}
       role="tablist"
     >
@@ -167,10 +174,10 @@ export function PageTabs<T extends string>({
         <button
           key={t.key}
           aria-selected={value === t.key}
-          className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-[1.5px] py-2 text-sm transition-colors ${
+          className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs transition-all ${
             value === t.key
-              ? "border-foreground font-medium text-foreground"
-              : "border-transparent text-default-500 hover:text-foreground"
+              ? "border-primary/45 bg-primary-100/90 font-semibold text-primary-800 shadow-[0_1px_2px_rgba(180,83,9,0.08)] dark:border-primary/45 dark:bg-primary/20 dark:text-primary"
+              : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
           }`}
           role="tab"
           type="button"
@@ -178,7 +185,7 @@ export function PageTabs<T extends string>({
         >
           <span className="truncate">{t.label}</span>
           {t.badge !== undefined && t.badge !== null && (
-            <span className="shrink-0 text-xs font-normal tabular-nums text-default-400">
+            <span className="shrink-0 font-mono text-[11px] font-normal tabular-nums opacity-75">
               {t.badge}
             </span>
           )}
@@ -212,16 +219,16 @@ export function PageToolbar({
   const actions = (more ?? []).filter(Boolean);
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2 sm:flex-nowrap">
+    <div className="mb-2.5 flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
       {onSearch && (
         // With a main action too, the search gets a row of its own on a
         // phone instead of shrinking to its icon.
         <label
-          className={`page-search flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-divider px-2.5 transition-colors focus-within:border-default-400 sm:max-w-xs ${primary ? "basis-full sm:basis-auto" : ""}`}
+          className={`page-search flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-input bg-content1 px-2.5 shadow-[0_1px_2px_rgba(60,42,20,0.03)] transition-colors focus-within:border-primary/60 sm:max-w-[16rem] ${primary ? "basis-full sm:basis-auto" : ""}`}
         >
-          <Search className="h-4 w-4 shrink-0 text-default-400" />
+          <Search className="h-3.5 w-3.5 shrink-0 text-default-400" />
           <input
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-default-400"
+            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-default-400"
             enterKeyHint="search"
             placeholder={placeholder}
             type="text"
@@ -231,26 +238,26 @@ export function PageToolbar({
           {search && (
             <button
               aria-label="清除搜索"
-              className="text-default-400"
+              className="text-default-400 hover:text-foreground"
               type="button"
               onClick={() => onSearch("")}
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           )}
         </label>
       )}
       {children}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {actions.length > 0 && (
           <Dropdown placement="bottom-end">
             <DropdownTrigger>
               <button
                 aria-label="更多操作"
-                className="flex h-8 items-center gap-1 rounded-md px-2 text-sm text-default-500 transition-colors hover:bg-default-100 hover:text-foreground"
+                className="flex h-8 items-center gap-1 rounded-lg border border-border bg-content1 px-2.5 text-xs text-default-600 transition-colors hover:border-primary/40 hover:bg-surface-subtle hover:text-foreground"
                 type="button"
               >
-                <MoreHorizontal className="h-4 w-4" />
+                <MoreHorizontal className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">更多</span>
               </button>
             </DropdownTrigger>
@@ -270,7 +277,7 @@ export function PageToolbar({
         )}
         {primary && (
           <Button
-            className="shrink-0"
+            className="h-8 shrink-0"
             color="primary"
             isDisabled={primary.disabled}
             size="sm"
@@ -296,10 +303,10 @@ export function ToolbarButton({
 }) {
   return (
     <button
-      className={`flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm transition-colors ${
+      className={`flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs transition-all ${
         active
-          ? "bg-default-100 font-medium text-foreground"
-          : "text-default-500 hover:bg-default-100 hover:text-foreground"
+          ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:border-primary/45 dark:bg-primary/20 dark:text-primary"
+          : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:bg-surface-subtle hover:text-foreground"
       }`}
       type="button"
       onClick={onPress}
@@ -392,8 +399,10 @@ export function ListRow({
   return (
     <div
       aria-pressed={selectMode ? selected : undefined}
-      className={`list-row group flex w-full cursor-pointer items-center gap-3 border-b border-divider px-2 py-3 text-left transition-colors ${
-        selected ? "bg-default-100" : "hover:bg-default-50"
+      className={`list-row group flex w-full cursor-pointer items-center gap-3 border-b border-divider bg-content1 px-3 py-2.5 text-left transition-colors last:border-b-0 ${
+        selected
+          ? "bg-primary-50/80 dark:bg-primary/10"
+          : "hover:bg-surface-subtle"
       }`}
       data-selected={selected ? "true" : undefined}
       role="button"
@@ -455,12 +464,12 @@ export function ListGroup({
   children: React.ReactNode;
 }) {
   return (
-    <section>
+    <section className="mb-3 overflow-hidden rounded-xl border border-border bg-content1 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
       {title && (
-        <h2 className="list-group-title flex items-baseline gap-2 border-b border-divider px-2 pb-1.5 pt-5 text-xs font-medium text-default-500">
+        <h2 className="list-group-title flex items-baseline gap-2 border-b border-border bg-surface-header px-3 py-2 text-xs font-semibold text-default-600">
           {title}
           {count !== undefined && (
-            <span className="text-xs font-normal text-default-400">
+            <span className="font-mono text-[11px] font-normal text-default-400">
               {count}
             </span>
           )}
@@ -479,7 +488,7 @@ export function EmptyHint({
   action?: PageAction;
 }) {
   return (
-    <div className="phone-card phone-card-fill flex flex-col items-center gap-3 px-4 py-12 text-center text-sm text-default-400">
+    <div className="phone-card phone-card-fill flex flex-col items-center gap-3 rounded-xl border border-border bg-content1 px-4 py-10 text-center text-sm text-default-500 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
       <p>{text}</p>
       {action && (
         <Button color="primary" size="sm" onPress={action.onPress}>
@@ -487,6 +496,70 @@ export function EmptyHint({
         </Button>
       )}
     </div>
+  );
+}
+
+const STATUS_PILL_CLASS: Record<RowStatus, string> = {
+  ok: "border-success/25 bg-success-100/80 text-success-700 dark:bg-success/15 dark:text-success-400",
+  warn: "border-warning/30 bg-warning-100/85 text-warning-800 dark:bg-warning/15 dark:text-warning-400",
+  bad: "border-danger/25 bg-danger-100/80 text-danger-700 dark:bg-danger/15 dark:text-danger-400",
+  off: "border-border bg-default-100/90 text-default-500 dark:bg-default-100 dark:text-default-400",
+};
+
+/** Compact pastel status pill matching the high-density console style. */
+export function StatusPill({
+  status,
+  label,
+  title,
+}: {
+  status: RowStatus;
+  label: string;
+  title?: string;
+}) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap ${STATUS_PILL_CLASS[status]}`}
+      title={title}
+    >
+      <span
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[status]}`}
+      />
+      {label}
+    </span>
+  );
+}
+
+/** Compact bordered action button for dense table rows. */
+export function RowActionButton({
+  children,
+  danger,
+  disabled,
+  title,
+  onPress,
+}: {
+  children: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  title?: string;
+  onPress: () => void;
+}) {
+  return (
+    <button
+      className={`inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+        danger
+          ? "border-danger/30 bg-content1 text-danger hover:bg-danger-50 dark:hover:bg-danger/15"
+          : "border-border bg-content1 text-default-700 hover:border-primary/45 hover:bg-surface-subtle hover:text-foreground"
+      }`}
+      disabled={disabled}
+      title={title}
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onPress();
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -519,7 +592,7 @@ export function PageShell({
   return embedded ? (
     <div>{children}</div>
   ) : (
-    <AnimatedPage className="px-4 py-6 lg:px-10 lg:py-8">
+    <AnimatedPage className="px-3.5 py-3 lg:px-5 lg:py-3.5">
       {children}
     </AnimatedPage>
   );

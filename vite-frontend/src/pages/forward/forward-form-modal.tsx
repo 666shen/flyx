@@ -64,115 +64,121 @@ export function ForwardFormModal({
       <ModalContent>
         {(onClose) => (
           <>
-            <ModalHeader className="flex flex-col gap-1">
-              <h2 className="text-xl font-bold">
-                {isEdit ? "编辑规则" : "新增规则"}
-              </h2>
-              <p className="text-small text-default-500">
-                {isEdit ? "修改现有规则配置的信息" : "创建新的规则配置"}
+            <ModalHeader closable className="flex flex-col gap-0.5">
+              <h2>{isEdit ? "编辑规则" : "新增规则"}</h2>
+              <p className="text-default-500">
+                {isEdit ? "修改现有规则配置的信息" : "创建新的转发规则配置"}
               </p>
             </ModalHeader>
             <ModalBody>
-              <div className="space-y-4 pb-4">
-                <Input
-                  errorMessage={errors.name}
-                  isInvalid={!!errors.name}
-                  label="规则名称"
-                  placeholder="请输入规则名称"
-                  value={form.name}
-                  variant="bordered"
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, name: e.target.value }))
-                  }
-                />
-
-                <Select
-                  description={
-                    isEdit
-                      ? "更改隧道将释放原端口并在新隧道分配端口"
-                      : undefined
-                  }
-                  errorMessage={errors.tunnelId}
-                  isInvalid={!!errors.tunnelId}
-                  label="选择隧道"
-                  placeholder="请选择关联的隧道"
-                  selectedKeys={form.tunnelId ? [form.tunnelId.toString()] : []}
-                  variant="bordered"
-                  onSelectionChange={(keys) => {
-                    const selectedKey = Array.from(keys)[0] as string;
-
-                    if (selectedKey) {
-                      handleTunnelChange(selectedKey);
+              <div className="space-y-3 pb-1">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    errorMessage={errors.name}
+                    isInvalid={!!errors.name}
+                    label="规则名称"
+                    placeholder="请输入规则名称"
+                    size="sm"
+                    value={form.name}
+                    variant="bordered"
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, name: e.target.value }))
                     }
-                  }}
-                >
-                  {tunnels.map((tunnel) => (
-                    <SelectItem key={tunnel.id}>{tunnel.name}</SelectItem>
-                  ))}
-                </Select>
+                  />
 
-                <Input
-                  description={
-                    currentTunnelPortRange
-                      ? `指定入口端口，留空自动分配 (允许范围: ${currentTunnelPortRange.min}-${currentTunnelPortRange.max})`
-                      : "指定入口端口，留空则从服务器可用端口中自动分配"
-                  }
-                  errorMessage={errors.inPort}
-                  isInvalid={!!errors.inPort}
-                  label="入口端口"
-                  placeholder="留空则自动分配可用端口"
-                  type="number"
-                  value={form.inPort !== null ? form.inPort.toString() : ""}
-                  variant="bordered"
-                  onChange={(e) => {
-                    const value = e.target.value;
+                  <Select
+                    description={
+                      isEdit ? "更改隧道将释放原端口并重新分配" : undefined
+                    }
+                    errorMessage={errors.tunnelId}
+                    isInvalid={!!errors.tunnelId}
+                    label="选择隧道"
+                    placeholder="请选择关联的隧道"
+                    selectedKeys={
+                      form.tunnelId ? [form.tunnelId.toString()] : []
+                    }
+                    size="sm"
+                    variant="bordered"
+                    onSelectionChange={(keys) => {
+                      const selectedKey = Array.from(keys)[0] as string;
 
-                    setForm((prev) => ({
-                      ...prev,
-                      inPort: value ? parseInt(value) : null,
-                    }));
-                  }}
-                />
+                      if (selectedKey) {
+                        handleTunnelChange(selectedKey);
+                      }
+                    }}
+                  >
+                    {tunnels.map((tunnel) => (
+                      <SelectItem key={tunnel.id}>{tunnel.name}</SelectItem>
+                    ))}
+                  </Select>
+                </div>
 
-                <Select
-                  description={
-                    isCurrentTunnelMultiEntrance
-                      ? "多入口隧道不支持自定义监听IP，使用各服务器默认IP"
-                      : "从入口服务器IP中选择，留空使用默认"
-                  }
-                  isDisabled={
-                    !form.tunnelId ||
-                    currentTunnelIpOptions.length === 0 ||
-                    isCurrentTunnelMultiEntrance
-                  }
-                  label="监听IP"
-                  placeholder={
-                    isCurrentTunnelMultiEntrance
-                      ? "多入口隧道使用服务器默认IP"
-                      : form.tunnelId
-                        ? currentTunnelIpOptions.length > 0
-                          ? "选择入口监听IP"
-                          : "当前隧道入口服务器暂无可选IP"
-                        : "请先选择隧道"
-                  }
-                  selectedKeys={[form.inIp || "__default__"]}
-                  variant="bordered"
-                  onSelectionChange={(keys) => {
-                    const selectedKey = Array.from(keys)[0] as string;
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Input
+                    description={
+                      currentTunnelPortRange
+                        ? `留空自动分配 (${currentTunnelPortRange.min}-${currentTunnelPortRange.max})`
+                        : "留空自动分配可用端口"
+                    }
+                    errorMessage={errors.inPort}
+                    isInvalid={!!errors.inPort}
+                    label="入口端口"
+                    placeholder="留空自动分配"
+                    size="sm"
+                    type="number"
+                    value={form.inPort !== null ? form.inPort.toString() : ""}
+                    variant="bordered"
+                    onChange={(e) => {
+                      const value = e.target.value;
 
-                    setInIpTouched(true);
+                      setForm((prev) => ({
+                        ...prev,
+                        inPort: value ? parseInt(value) : null,
+                      }));
+                    }}
+                  />
 
-                    setForm((prev) => ({
-                      ...prev,
-                      inIp: selectedKey === "__default__" ? "" : selectedKey,
-                    }));
-                  }}
-                >
-                  <SelectItem key="__default__">默认入口IP</SelectItem>
-                  {currentTunnelIpOptions.map((ip) => (
-                    <SelectItem key={ip}>{ip}</SelectItem>
-                  ))}
-                </Select>
+                  <Select
+                    description={
+                      isCurrentTunnelMultiEntrance
+                        ? "多入口隧道使用默认IP"
+                        : "留空使用入口默认IP"
+                    }
+                    isDisabled={
+                      !form.tunnelId ||
+                      currentTunnelIpOptions.length === 0 ||
+                      isCurrentTunnelMultiEntrance
+                    }
+                    label="监听IP"
+                    placeholder={
+                      isCurrentTunnelMultiEntrance
+                        ? "多入口使用默认IP"
+                        : form.tunnelId
+                          ? currentTunnelIpOptions.length > 0
+                            ? "选择入口监听IP"
+                            : "暂无可选IP"
+                          : "请先选择隧道"
+                    }
+                    selectedKeys={[form.inIp || "__default__"]}
+                    size="sm"
+                    variant="bordered"
+                    onSelectionChange={(keys) => {
+                      const selectedKey = Array.from(keys)[0] as string;
+
+                      setInIpTouched(true);
+
+                      setForm((prev) => ({
+                        ...prev,
+                        inIp: selectedKey === "__default__" ? "" : selectedKey,
+                      }));
+                    }}
+                  >
+                    <SelectItem key="__default__">默认入口IP</SelectItem>
+                    {currentTunnelIpOptions.map((ip) => (
+                      <SelectItem key={ip}>{ip}</SelectItem>
+                    ))}
+                  </Select>
+                </div>
 
                 <Textarea
                   description="格式: IP:端口 或 域名:端口，支持多个地址（每行一个）"

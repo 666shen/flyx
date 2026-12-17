@@ -37,14 +37,18 @@ function colorVariant(color: ChipColor) {
 }
 
 const SOFT: Record<ChipColor, string> = {
-  default: "border-transparent bg-default-100 text-default-600",
-  primary: "border-transparent bg-default-100 text-default-600",
-  secondary: "border-transparent bg-default-100 text-default-600",
+  default:
+    "border border-border/70 bg-default-100/90 text-default-700 dark:bg-default-100 dark:text-default-600",
+  primary:
+    "border border-primary/25 bg-primary-100/80 text-primary-800 dark:bg-primary/20 dark:text-primary-700",
+  secondary:
+    "border border-secondary/20 bg-secondary-100/80 text-secondary-700 dark:bg-secondary/20 dark:text-secondary-600",
   success:
-    "border-transparent bg-success/10 text-success-700 dark:text-success-400",
+    "border border-success/20 bg-success-100/80 text-success-700 dark:bg-success/15 dark:text-success-400",
   warning:
-    "border-transparent bg-warning/10 text-warning-700 dark:text-warning-400",
-  danger: "border-transparent bg-danger/10 text-danger dark:text-danger-400",
+    "border border-warning/25 bg-warning-100/85 text-warning-800 dark:bg-warning/15 dark:text-warning-400",
+  danger:
+    "border border-danger/20 bg-danger-100/80 text-danger-700 dark:bg-danger/15 dark:text-danger-400",
 };
 
 export function Chip({

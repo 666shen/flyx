@@ -8,8 +8,9 @@ import type {
 
 import { useCallback, useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 
+import { StatusPill } from "@/components/page-kit";
 import { useVisiblePolling } from "@/hooks/use-visible-polling";
 import {
   getInboundList,
@@ -102,7 +103,7 @@ const KINDS: Record<
   },
 };
 
-/** A headline figure: one cell of the strip at the top of the page. */
+/** A compact headline figure card: auto-fills the top summary strip. */
 function Metric({
   label,
   value,
@@ -122,37 +123,64 @@ function Metric({
   footRight?: string;
   onPress: () => void;
 }) {
+  const pct =
+    total !== undefined && total > 0
+      ? Math.min(100, Math.round((value / total) * 100))
+      : null;
+  const barTone =
+    footTone === "danger"
+      ? "bg-danger"
+      : footTone === "warning"
+        ? "bg-warning"
+        : "bg-success";
+
   return (
     <button
-      className="phone-card-fill bg-background px-4 py-4 text-left transition-colors hover:bg-default-50 active:bg-default-100 lg:px-5"
+      className="phone-card-fill group flex flex-col justify-between rounded-xl border border-border bg-content1 px-3.5 py-2.5 text-left shadow-[0_1px_2px_rgba(60,42,20,0.04)] transition-all hover:border-primary/45 hover:bg-surface-subtle active:bg-default-100"
       type="button"
       onClick={onPress}
     >
-      <div className="truncate text-sm text-default-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">
-        {value}
-        {total !== undefined && (
-          <span className="ml-1 text-sm font-normal text-default-400">
-            / {total}
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-medium text-default-500">
+          {label}
+        </span>
+        {footRight && (
+          <span className="shrink-0 font-mono text-[11px] text-default-400">
+            {footRight}
           </span>
         )}
       </div>
-      <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+      <div className="mt-1 flex items-baseline justify-between gap-2">
+        <div className="text-xl font-bold tabular-nums tracking-tight text-foreground">
+          {value}
+          {total !== undefined && (
+            <span className="ml-1 text-xs font-normal text-default-400">
+              / {total}
+            </span>
+          )}
+        </div>
         <span
-          className={`truncate ${
+          className={`truncate text-[11px] font-medium ${
             footTone === "danger"
               ? "text-danger"
               : footTone === "warning"
-                ? "text-warning-600"
-                : "text-default-400"
+                ? "text-warning-700 dark:text-warning-400"
+                : footTone === "success"
+                  ? "text-success-700 dark:text-success-400"
+                  : "text-default-400"
           }`}
         >
           {foot}
         </span>
-        {footRight && (
-          <span className="shrink-0 text-default-400">{footRight}</span>
-        )}
       </div>
+      {pct !== null && (
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-default-100">
+          <div
+            className={`h-full rounded-full transition-all ${barTone}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      )}
     </button>
   );
 }
@@ -169,9 +197,11 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section>
-      <div className="list-group-title flex items-center gap-2 border-b border-divider pb-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
+    <section className="overflow-hidden rounded-xl border border-border bg-content1 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
+      <div className="list-group-title flex items-center gap-2 border-b border-border bg-surface-header px-3.5 py-2">
+        <h2 className="text-xs font-semibold tracking-wide text-default-700">
+          {title}
+        </h2>
         {badge}
         {action && <div className="ml-auto">{action}</div>}
       </div>
@@ -404,25 +434,74 @@ export function AdminOverview() {
     .sort((a, b) => a.at - b.at)
     .slice(0, 5);
 
-  const shownNodes = [...nodes].sort((a, b) => a.status - b.status).slice(0, 6);
+  const shownNodes = [...nodes].sort((a, b) => a.status - b.status);
 
   return (
-    <AnimatedPage className="space-y-8 px-4 py-6 lg:px-10 lg:py-8">
-      <div className="flex items-baseline justify-between gap-3">
-        <h1 className="page-title text-xl font-semibold tracking-tight">
-          概览
-        </h1>
-        <p className="text-xs text-default-400">
-          {new Date().toLocaleDateString("zh-CN", {
-            month: "long",
-            day: "numeric",
-            weekday: "long",
-          })}
-          {" · 每 30 秒自动刷新"}
-        </p>
+    <AnimatedPage className="space-y-3 px-3.5 py-3 lg:px-5 lg:py-3.5">
+      {/* 单行紧凑顶栏：标题 + 实时汇总指标 + 刷新 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="page-title text-[17px] font-semibold tracking-tight text-foreground">
+            概览
+          </h1>
+          <div className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-default-600 sm:flex">
+            <span>
+              服务器:{" "}
+              <strong className="font-mono text-foreground">
+                {nodes.length}
+              </strong>
+            </span>
+            <span className="text-success-700 dark:text-success-400">
+              ● 在线: <strong className="font-mono">{online}</strong>
+            </span>
+            {nodes.length - online > 0 && (
+              <span className="text-danger">
+                ● 离线:{" "}
+                <strong className="font-mono">{nodes.length - online}</strong>
+              </span>
+            )}
+            <span>
+              节点:{" "}
+              <strong className="font-mono text-foreground">
+                {runningInbounds.length}/{enabledInbounds.length}
+              </strong>
+            </span>
+            <span>
+              中转:{" "}
+              <strong className="font-mono text-foreground">
+                {relaysUp.length}
+              </strong>
+            </span>
+            <span>
+              累计流量:{" "}
+              <strong className="font-mono text-foreground">
+                {formatTraffic(up + down)}
+              </strong>
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="hidden text-[11px] text-default-400 md:inline">
+            {new Date().toLocaleDateString("zh-CN", {
+              month: "long",
+              day: "numeric",
+              weekday: "short",
+            })}
+            {" · 30s 自动刷新"}
+          </span>
+          <button
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-content1 px-2.5 text-xs font-medium text-default-700 transition-colors hover:border-primary/45 hover:bg-surface-subtle hover:text-foreground"
+            type="button"
+            onClick={() => void load()}
+          >
+            <RefreshCw className="h-3 w-3" />
+            刷新状态
+          </button>
+        </div>
       </div>
 
-      <div className="phone-card grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-divider bg-divider lg:grid-cols-4">
+      {/* 紧凑 4 列核心指标条 */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Metric
           foot={
             nodes.length === 0
@@ -518,20 +597,73 @@ export function AdminOverview() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-10">
-        <div className="space-y-8">
+      {/* 服务器状态自适应铺满微卡条（对标图二顶部节点状态墙） */}
+      {shownNodes.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-xs font-semibold text-default-600">
+              服务器速览{" "}
+              <span className="font-mono font-normal text-default-400">
+                {online}/{nodes.length}
+              </span>
+            </span>
+            <MoreLink onPress={() => navigate("/node")} />
+          </div>
+          <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(230px,1fr))]">
+            {shownNodes.map((n) => {
+              const up = n.status === 1;
+              const ip = String(n.serverIpV4 || n.serverIp || "");
+
+              return (
+                <button
+                  key={n.id}
+                  className={`flex flex-col gap-1 rounded-xl border px-3 py-2 text-left shadow-[0_1px_2px_rgba(60,42,20,0.03)] transition-all hover:border-primary/45 ${
+                    up
+                      ? "border-border bg-content1 hover:bg-surface-subtle"
+                      : "border-danger/30 bg-danger-50/45 hover:bg-danger-50/70 dark:bg-danger-900/10"
+                  }`}
+                  type="button"
+                  onClick={() => navigate("/node")}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                      {n.name}
+                    </span>
+                    <StatusPill
+                      label={up ? "在线" : "离线"}
+                      status={up ? "ok" : "bad"}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-default-500">
+                    <span className="truncate font-mono">{ip || "—"}</span>
+                    <span className="shrink-0 font-mono text-default-400">
+                      {String(n.version || "—")}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 下方主体高密度 Bento 网格：左需处理与到期，右节点流量排行 */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="space-y-3 lg:col-span-7">
           <Panel
             badge={
-              issues.length > 0 && (
-                <span className="text-xs tabular-nums text-default-400">
-                  {issues.length}
-                </span>
+              issues.length > 0 ? (
+                <StatusPill label={`${issues.length} 项`} status="warn" />
+              ) : (
+                <StatusPill label="全部正常" status="ok" />
               )
             }
             title="需要处理"
           >
             {groups.length === 0 ? (
-              <p className="list-row py-3 text-sm text-default-400">一切正常</p>
+              <p className="px-3.5 py-3 text-xs text-default-500">
+                所有服务器、内核、节点与订阅状态正常。
+              </p>
             ) : (
               <div className="divide-y divide-divider">
                 {groups.map((g) => {
@@ -541,105 +673,36 @@ export function AdminOverview() {
                     g.kind === "probe" && g.items[0].detail
                       ? `${meta.hint}：${g.items[0].detail}`
                       : meta.hint;
-                  const names = g.items.slice(0, 3).map((it) => it.name);
+                  const names = g.items.slice(0, 4).map((it) => it.name);
 
                   return (
                     <button
                       key={g.kind}
-                      className="list-row flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-default-50"
+                      className={`list-row flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors ${
+                        danger
+                          ? "bg-danger-50/40 hover:bg-danger-50/70 dark:bg-danger-900/10"
+                          : "bg-content1 hover:bg-surface-subtle"
+                      }`}
                       title={hint}
                       type="button"
                       onClick={() => navigate(meta.path)}
                     >
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${danger ? "bg-danger" : "bg-warning"}`}
+                      <StatusPill
+                        label={danger ? "异常" : "警告"}
+                        status={danger ? "bad" : "warn"}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm">
+                        <span className="block text-xs font-medium text-foreground">
                           {meta.label(g.items.length)}
                         </span>
-                        <span className="block truncate text-xs text-default-400">
+                        <span className="block truncate text-[11px] text-default-500">
                           {names.join("、")}
                           {g.items.length > names.length &&
                             ` 等 ${g.items.length} 个`}
                         </span>
                       </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-default-300" />
+                      <ChevronRight className="h-4 w-4 shrink-0 text-default-400" />
                     </button>
-                  );
-                })}
-              </div>
-            )}
-          </Panel>
-
-          {nodes.length > 0 && (
-            <Panel
-              action={<MoreLink onPress={() => navigate("/node")} />}
-              title="服务器"
-            >
-              <div className="divide-y divide-divider">
-                {shownNodes.map((n) => {
-                  const up = n.status === 1;
-                  const ip = String(n.serverIpV4 || n.serverIp || "");
-
-                  return (
-                    <button
-                      key={n.id}
-                      className="list-row flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-default-50"
-                      type="button"
-                      onClick={() => navigate("/node")}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${up ? "bg-success" : "bg-danger"}`}
-                        title={up ? "在线" : "离线"}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{n.name}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-default-400">
-                        {up ? ip : "离线"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </Panel>
-          )}
-        </div>
-
-        <div className="space-y-8">
-          <Panel
-            action={
-              <span className="text-xs tabular-nums text-default-400">
-                ↑ {formatTraffic(up)} · ↓ {formatTraffic(down)}
-              </span>
-            }
-            title="节点流量"
-          >
-            {top.length === 0 ? (
-              <p className="list-row py-3 text-xs text-default-400">
-                还没有流量数据（导入的节点不统计流量）
-              </p>
-            ) : (
-              <div className="divide-y divide-divider">
-                {top.map((i) => {
-                  const total = i.uploadBytes + i.downloadBytes;
-
-                  return (
-                    <div key={i.id} className="list-row py-2.5">
-                      <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="truncate">{i.name}</span>
-                        <span className="shrink-0 text-xs tabular-nums text-default-400">
-                          {formatTraffic(total)}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-default-100">
-                        <div
-                          className="h-full rounded-full bg-foreground"
-                          style={{
-                            width: `${Math.max(4, (total / topMax) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
                   );
                 })}
               </div>
@@ -655,16 +718,18 @@ export function AdminOverview() {
                   return (
                     <button
                       key={e.key}
-                      className="list-row flex w-full items-center gap-3 py-2.5 text-left text-sm transition-colors hover:bg-default-50"
+                      className="list-row flex w-full items-center gap-3 bg-content1 px-3.5 py-2 text-left text-xs transition-colors hover:bg-surface-subtle"
                       type="button"
                       onClick={() => navigate(e.path)}
                     >
-                      <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                      <span className="shrink-0 text-xs text-default-400">
+                      <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                        {e.name}
+                      </span>
+                      <span className="shrink-0 rounded bg-default-100 px-1.5 py-0.5 text-[11px] text-default-600">
                         {e.kind}
                       </span>
                       <span
-                        className={`w-16 shrink-0 text-right text-xs tabular-nums ${days <= 3 ? "text-warning-600" : "text-default-400"}`}
+                        className={`w-16 shrink-0 text-right font-mono text-[11px] font-medium tabular-nums ${days <= 3 ? "text-danger" : "text-warning-700 dark:text-warning-400"}`}
                       >
                         {daysLeft(e.at)}
                       </span>
@@ -674,6 +739,50 @@ export function AdminOverview() {
               </div>
             </Panel>
           )}
+        </div>
+
+        <div className="space-y-3 lg:col-span-5">
+          <Panel
+            action={
+              <span className="font-mono text-[11px] tabular-nums text-default-500">
+                ↑ {formatTraffic(up)} · ↓ {formatTraffic(down)}
+              </span>
+            }
+            title="节点流量排行"
+          >
+            {top.length === 0 ? (
+              <p className="px-3.5 py-3 text-xs text-default-400">
+                还没有流量数据（导入的节点不统计流量）
+              </p>
+            ) : (
+              <div className="divide-y divide-divider">
+                {top.map((i) => {
+                  const total = i.uploadBytes + i.downloadBytes;
+
+                  return (
+                    <div key={i.id} className="bg-content1 px-3.5 py-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-medium text-foreground">
+                          {i.name}
+                        </span>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-default-600">
+                          {formatTraffic(total)}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-default-100">
+                        <div
+                          className="h-full rounded-full bg-primary/80"
+                          style={{
+                            width: `${Math.max(4, (total / topMax) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Panel>
         </div>
       </div>
     </AnimatedPage>

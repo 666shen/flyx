@@ -1684,7 +1684,7 @@ export default function ConfigPage() {
         isH5
           ? // The phone layout supplies the grey page.
             "overflow-x-clip px-4 pb-6 pt-2"
-          : "mx-auto max-w-4xl px-4 py-6 lg:px-10 lg:py-8"
+          : "w-full px-3.5 py-3 lg:px-5 lg:py-3.5"
       }
     >
       {!(isH5 && shown) && (

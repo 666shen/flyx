@@ -151,19 +151,19 @@ export function GroupHeader({
 }) {
   return (
     <button
-      className="list-group-title flex w-full items-center gap-1.5 border-b border-divider px-2 pb-1.5 pt-5 text-left"
+      className="list-group-title flex w-full items-center gap-1.5 border-b border-border bg-surface-header px-3 py-1.5 text-left transition-colors hover:bg-default-100/70"
       type="button"
       onClick={onToggle}
     >
       <ChevronDown
-        className={`h-3.5 w-3.5 shrink-0 text-default-400 transition-transform ${
+        className={`h-3.5 w-3.5 shrink-0 text-default-500 transition-transform ${
           collapsed ? "-rotate-90" : ""
         }`}
       />
-      <span className="truncate text-xs font-medium text-default-500">
+      <span className="truncate text-xs font-semibold text-default-700">
         {title}
       </span>
-      <span className="shrink-0 text-xs tabular-nums text-default-400">
+      <span className="shrink-0 font-mono text-[11px] tabular-nums text-default-500">
         {count} {unit}
       </span>
       {extra && <span className="ml-auto flex shrink-0 gap-1">{extra}</span>}

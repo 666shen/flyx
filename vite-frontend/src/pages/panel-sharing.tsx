@@ -476,9 +476,21 @@ export default function PanelSharingPage() {
   );
 
   return (
-    <AnimatedPage className="px-4 py-6 lg:px-10 lg:py-8">
+    <AnimatedPage className="px-3.5 py-3 lg:px-5 lg:py-3.5">
       <PageHeader
         description="分享本地服务器给其他面板，或导入别人的服务器"
+        extra={
+          <div className="-mb-3">
+            <PageTabs
+              tabs={[
+                { key: "my-shares", label: "我分享的" },
+                { key: "remote-nodes", label: "远程服务器" },
+              ]}
+              value={selectedTab}
+              onChange={setSelectedTab}
+            />
+          </div>
+        }
         primary={
           selectedTab === "my-shares"
             ? {
@@ -493,14 +505,6 @@ export default function PanelSharingPage() {
               }
         }
         title="面板共享"
-      />
-      <PageTabs
-        tabs={[
-          { key: "my-shares", label: "我分享的" },
-          { key: "remote-nodes", label: "远程服务器" },
-        ]}
-        value={selectedTab}
-        onChange={setSelectedTab}
       />
 
       {selectedTab === "my-shares" &&

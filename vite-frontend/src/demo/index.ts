@@ -146,6 +146,42 @@ async function answer(config: InternalAxiosRequestConfig) {
   const write = isWrite(last);
   const delta = Math.max(0, Date.now() - fixtures.recordedAt);
 
+  if (bare === "forward/diagnose") {
+    const body =
+      typeof config.data === "string"
+        ? JSON.parse(config.data || "{}")
+        : (config.data ?? {});
+    const forwardId = Number(body.forwardId ?? 0);
+    const list = (book["forward/list"]?.[0]?.res.data ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const fw = list.find((item) => Number(item.id) === forwardId);
+    const ms = 18 + ((forwardId * 17) % 68) + ((forwardId * 3) % 9) / 10;
+
+    await new Promise((r) => setTimeout(r, 320));
+
+    return {
+      code: 0,
+      msg: "操作成功",
+      data: {
+        forwardName: String(fw?.name ?? `规则 #${forwardId}`),
+        timestamp: Date.now(),
+        results: [
+          {
+            success: true,
+            description: "入口 → 目标连通性检测",
+            nodeName: String(fw?.tunnelName ?? "入口节点"),
+            nodeId: String(fw?.tunnelId ?? 1),
+            targetIp: String(fw?.remoteAddr ?? "-").split(",")[0] || "-",
+            averageTime: Number(ms.toFixed(1)),
+            packetLoss: 0,
+            message: "TCP 握手成功",
+          },
+        ],
+      },
+      ts: Date.now(),
+    };
+  }
   if (PROBES[bare]) {
     const [list, field] = PROBES[bare];
     const ids: number[] = JSON.parse(String(config.data || "{}")).ids ?? [];

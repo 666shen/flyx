@@ -17,24 +17,25 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
   rectSortingStrategy,
-  verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
+import { Activity, Copy, Loader2, RefreshCw } from "lucide-react";
 
 import { copyWithToast } from "@/utils/clipboard";
 import { ActionSheet } from "@/components/action-sheet";
 import {
   EmptyHint,
-  ListGroup,
-  ListRow,
   PageHeader,
   PageToolbar,
+  RowActionButton,
   SelectionBar,
+  StatusPill,
   formatDate,
 } from "@/components/page-kit";
 import { formatTraffic } from "@/utils/traffic";
 import { BatchActionResultModal } from "@/components/batch-action-result-modal";
-import { Button } from "@/shadcn-bridge/heroui/button";
+import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
 import { Chip } from "@/shadcn-bridge/heroui/chip";
+import { Switch } from "@/shadcn-bridge/heroui/switch";
 import { Alert } from "@/shadcn-bridge/heroui/alert";
 import { Progress } from "@/shadcn-bridge/heroui/progress";
 import {
@@ -133,8 +134,6 @@ import {
   parseGroupCollapsedMap,
   sanitizeGroupOrderMap,
   sanitizeGroupCollapsedMap,
-  buildTunnelGroupCollapseKey,
-  buildTunnelGroupSortableId,
   parseTunnelGroupSortableId,
   buildAvailableGroupData,
   isSameGroupOrderMap,
@@ -143,12 +142,67 @@ import {
   mapForwardApiItems,
 } from "@/pages/forward/grouping";
 import {
-  SortableTunnelGroup,
   SortableForwardRow,
   getForwardRowStatus,
   ForwardPageShell,
   getForwardDisplayFlow,
 } from "@/pages/forward/sortable";
+
+interface ForwardProbeState {
+  state: "loading" | "ok" | "fail";
+  avgMs?: number;
+  loss?: number;
+  okCount?: number;
+  total?: number;
+  message?: string;
+  checkedAt?: number;
+}
+
+const FORWARD_TABLE_GRID =
+  "grid grid-cols-[62px_minmax(150px,1.2fr)_76px_124px_minmax(130px,0.95fr)_minmax(145px,1fr)_minmax(155px,1.1fr)_88px_196px] items-center gap-2.5";
+
+function summarizeForwardDiagnosis(
+  results?: ForwardDiagnosisResult["results"],
+): ForwardProbeState {
+  const list = Array.isArray(results) ? results : [];
+
+  if (list.length === 0) {
+    return {
+      state: "fail",
+      okCount: 0,
+      total: 0,
+      message: "无诊断返回结果",
+      checkedAt: Date.now(),
+    };
+  }
+
+  const okItems = list.filter((item) => item.success);
+  const failedItem = list.find((item) => !item.success);
+  const latencies = okItems
+    .map((item) => item.averageTime)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const losses = list
+    .map((item) => item.packetLoss)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const avgMs =
+    latencies.length > 0
+      ? Number(
+          (latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(1),
+        )
+      : undefined;
+  const maxLoss = losses.length > 0 ? Math.max(...losses) : undefined;
+  const allOk = okItems.length === list.length;
+
+  return {
+    state: allOk ? "ok" : "fail",
+    avgMs,
+    loss: maxLoss,
+    okCount: okItems.length,
+    total: list.length,
+    message: failedItem?.message || (allOk ? "连通正常" : "部分链路异常"),
+    checkedAt: Date.now(),
+  };
+}
 
 // A revisit shows the last data at once and reloads in the background.
 const PAGE = "forward";
@@ -267,6 +321,13 @@ export default function ForwardPage({
 
   // 模态框状态
   const [modalOpen, setModalOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "running" | "paused" | "error" | "unreachable"
+  >("all");
+  const [probeMap, setProbeMap] = useState<Record<number, ForwardProbeState>>(
+    {},
+  );
+  const [probingAll, setProbingAll] = useState(false);
   // isFilterModalOpen removed
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [resetFlowModalOpen, setResetFlowModalOpen] = useState(false);
@@ -1468,6 +1529,16 @@ export default function ForwardPage({
               failed: progress.failed,
               timedOut: Boolean(progress.timedOut),
             });
+            setDiagnosisResult((curr) => {
+              if (curr?.results?.length) {
+                setProbeMap((prev) => ({
+                  ...prev,
+                  [forward.id]: summarizeForwardDiagnosis(curr.results),
+                }));
+              }
+
+              return curr;
+            });
           },
           onError: (message) => {
             streamErrorMessage = message;
@@ -1481,15 +1552,24 @@ export default function ForwardPage({
 
         if (response.code === 0) {
           const resultData = response.data as ForwardDiagnosisResult;
-          const successCount = resultData.results.filter(
-            (r) => r.success,
-          ).length;
-          const failedCount = resultData.results.length - successCount;
+          const results = Array.isArray(resultData?.results)
+            ? resultData.results
+            : [];
+          const successCount = results.filter((r) => r.success).length;
+          const failedCount = results.length - successCount;
 
-          setDiagnosisResult(resultData);
+          setDiagnosisResult({
+            forwardName: resultData?.forwardName || forward.name,
+            timestamp: resultData?.timestamp || Date.now(),
+            results,
+          });
+          setProbeMap((prev) => ({
+            ...prev,
+            [forward.id]: summarizeForwardDiagnosis(results),
+          }));
           setDiagnosisProgress({
-            total: resultData.results.length,
-            completed: resultData.results.length,
+            total: results.length,
+            completed: results.length,
             success: successCount,
             failed: failedCount,
             timedOut: false,
@@ -2297,11 +2377,24 @@ export default function ForwardPage({
       );
     }
     if (searchParams.name.trim()) {
-      const lowerName = searchParams.name.toLowerCase();
+      const lowerQuery = searchParams.name.trim().toLowerCase();
 
-      filteredForwards = filteredForwards.filter(
-        (f) => f.name && f.name.toLowerCase().includes(lowerName),
-      );
+      filteredForwards = filteredForwards.filter((f) => {
+        const hay = [
+          f.name,
+          f.tunnelName,
+          f.inIp,
+          String(f.inPort),
+          f.remoteAddr,
+          f.userName,
+          String(f.id),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+
+        return hay.includes(lowerQuery);
+      });
     }
     if (searchParams.inPort.trim()) {
       const targetPort = parseInt(searchParams.inPort.trim());
@@ -2590,22 +2683,139 @@ export default function ForwardPage({
     );
   }, [sortedForwards, selectedIds]);
 
-  const toggleTunnelGroupCollapsed = (userId: number, tunnelKey: string) => {
-    const collapseKey = buildTunnelGroupCollapseKey(userId, tunnelKey);
-    const nextCollapsedMap: ForwardGroupCollapsedMap = {
-      ...sanitizedCollapsedTunnelGroups,
-    };
+  const probeForwardConnectivity = useCallback(async (forward: Forward) => {
+    setProbeMap((prev) => ({
+      ...prev,
+      [forward.id]: { ...prev[forward.id], state: "loading" },
+    }));
+    try {
+      const res = await diagnoseForward(forward.id);
 
-    if (nextCollapsedMap[collapseKey] === true) {
-      delete nextCollapsedMap[collapseKey];
-    } else {
-      nextCollapsedMap[collapseKey] = true;
+      if (res.code === 0) {
+        const data = res.data as ForwardDiagnosisResult | undefined;
+
+        setProbeMap((prev) => ({
+          ...prev,
+          [forward.id]: summarizeForwardDiagnosis(data?.results),
+        }));
+      } else {
+        setProbeMap((prev) => ({
+          ...prev,
+          [forward.id]: {
+            state: "fail",
+            message: res.msg || "检测失败",
+            checkedAt: Date.now(),
+          },
+        }));
+      }
+    } catch {
+      setProbeMap((prev) => ({
+        ...prev,
+        [forward.id]: {
+          state: "fail",
+          message: "请求检测失败",
+          checkedAt: Date.now(),
+        },
+      }));
+    }
+  }, []);
+
+  const visibleForwards = useMemo(() => {
+    return sortedForwards.filter((f) => {
+      if (statusFilter === "running") return f.status === 1;
+      if (statusFilter === "paused") return f.status === 0;
+      if (statusFilter === "error") return f.status === -1;
+      if (statusFilter === "unreachable") {
+        return probeMap[f.id]?.state === "fail";
+      }
+
+      return true;
+    });
+  }, [sortedForwards, statusFilter, probeMap]);
+
+  const probeAllVisible = useCallback(async () => {
+    const targets = visibleForwards.filter((f) => f.status === 1);
+
+    if (targets.length === 0) {
+      toast("当前没有运行中的转发规则可检测");
+
+      return;
+    }
+    setProbingAll(true);
+    try {
+      const concurrency = 3;
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < targets.length) {
+          const item = targets[cursor++];
+
+          await probeForwardConnectivity(item);
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(concurrency, targets.length) }, worker),
+      );
+    } finally {
+      setProbingAll(false);
+    }
+  }, [visibleForwards, probeForwardConnectivity]);
+
+  const statusCounts = useMemo(() => {
+    let running = 0;
+    let paused = 0;
+    let error = 0;
+    let unreachable = 0;
+
+    for (const f of sortedForwards) {
+      if (f.status === 1) running++;
+      else if (f.status === 0) paused++;
+      else if (f.status === -1) error++;
+      if (probeMap[f.id]?.state === "fail") unreachable++;
     }
 
-    setCollapsedTunnelGroups(nextCollapsedMap);
-    persistGroupCollapsedToLocal(nextCollapsedMap);
-    void persistGroupCollapsedToGlobal(nextCollapsedMap);
-  };
+    return {
+      all: sortedForwards.length,
+      running,
+      paused,
+      error,
+      unreachable,
+    };
+  }, [sortedForwards, probeMap]);
+
+  const tunnelQuickPills = useMemo(() => {
+    const counts = new Map<
+      number,
+      { id: number; name: string; count: number }
+    >();
+
+    for (const f of forwards) {
+      const prev = counts.get(f.tunnelId);
+
+      if (prev) {
+        prev.count += 1;
+      } else {
+        counts.set(f.tunnelId, {
+          id: f.tunnelId,
+          name: f.tunnelName || UNCATEGORIZED_FORWARD_TUNNEL_NAME,
+          count: 1,
+        });
+      }
+    }
+
+    return Array.from(counts.values()).sort((a, b) => b.count - a.count);
+  }, [forwards]);
+
+  const totalVisibleFlow = useMemo(
+    () => visibleForwards.reduce((sum, f) => sum + getForwardDisplayFlow(f), 0),
+    [visibleForwards],
+  );
+
+  const hasMultiUser = useMemo(() => {
+    const users = new Set(forwards.map((f) => f.userName || ""));
+
+    return users.size > 1;
+  }, [forwards]);
 
   const exitSelectMode = () => {
     setSelectMode(false);
@@ -2627,50 +2837,261 @@ export default function ForwardPage({
     return formatFlow(0);
   };
 
-  // 渲染规则行
-  const renderForwardRow = (forward: Forward, showTunnel: boolean) => {
+  // 渲染平铺高密度表格行（对标图四：ID / 名称 / 状态 / 连通性 / 隧道 / 入口点 / 目标 / 流量 / 操作）
+  const renderForwardTableRow = (forward: Forward, index: number) => {
     const statusDisplay = getStatusDisplay(forward.status);
-    const meta = [
-      `${formatInAddress(forward.inIp, forward.inPort) || "-"} → ${
-        formatRemoteAddress(forward.remoteAddr) || "-"
-      }`,
-      showTunnel ? forward.tunnelName : "",
-      formatFlow(getForwardDisplayFlow(forward)),
-    ];
+    const probe = probeMap[forward.id];
+    const isSelected = selectedIds.has(forward.id);
+    const isAlert = forward.status === -1 || probe?.state === "fail";
+    const inAddrText = formatInAddress(forward.inIp, forward.inPort) || "-";
+    const remoteAddrText = formatRemoteAddress(forward.remoteAddr) || "-";
+    const inMulti = hasMultipleAddresses(forward.inIp);
+    const remoteMulti = hasMultipleAddresses(forward.remoteAddr);
+    const flowTotal = getForwardDisplayFlow(forward);
+    const activate = () =>
+      selectMode ? toggleSelect(forward.id) : setSheetForwardId(forward.id);
+
+    const handleCopyEntry = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (inMulti) {
+        showAddressModal(forward.inIp, forward.inPort, "入口端口");
+      } else if (inAddrText !== "-") {
+        void copyToClipboard(inAddrText, "入口地址");
+      }
+    };
+
+    const handleCopyTarget = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (remoteMulti) {
+        showAddressModal(forward.remoteAddr, null, "目标地址");
+      } else if (remoteAddrText !== "-") {
+        void copyToClipboard(remoteAddrText, "目标地址");
+      }
+    };
 
     return (
       <SortableForwardRow key={forward.id} id={forward.id}>
         {(handle) => (
-          <ListRow
-            badges={
-              <>
-                {forward.status !== 1 && (
-                  <Chip
-                    className="shrink-0"
-                    color={forward.status === -1 ? "danger" : "default"}
-                    size="sm"
-                    variant="flat"
-                  >
-                    {statusDisplay.text}
-                  </Chip>
+          <div
+            aria-pressed={selectMode ? isSelected : undefined}
+            className={`group cursor-pointer border-b border-divider px-3 py-2 text-xs transition-colors last:border-b-0 ${FORWARD_TABLE_GRID} ${
+              isSelected
+                ? "bg-primary-50/80 dark:bg-primary/15"
+                : isAlert
+                  ? "bg-danger-50/45 hover:bg-danger-50/75 dark:bg-danger-900/10"
+                  : index % 2 === 1
+                    ? "bg-surface-subtle/45 hover:bg-surface-subtle"
+                    : "bg-content1 hover:bg-surface-subtle"
+            }`}
+            data-selected={isSelected ? "true" : undefined}
+            role="button"
+            tabIndex={0}
+            onClick={activate}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                activate();
+              }
+            }}
+          >
+            {/* Col 1: ID + Select / Drag */}
+            <div className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-default-500">
+              {selectMode ? (
+                <div
+                  className="flex shrink-0"
+                  role="presentation"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Checkbox
+                    isSelected={isSelected}
+                    onValueChange={() => toggleSelect(forward.id)}
+                  />
+                </div>
+              ) : (
+                <span
+                  className="-ml-1 flex shrink-0"
+                  role="presentation"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {handle}
+                </span>
+              )}
+              <span>{forward.id}</span>
+            </div>
+
+            {/* Col 2: Name + Owner / Strategy */}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="truncate text-[13px] font-semibold text-foreground"
+                  title={forward.name}
+                >
+                  {forward.name}
+                </span>
+                {hasMultiUser && forward.userName && (
+                  <span className="shrink-0 rounded border border-border bg-default-100/80 px-1 py-0 text-[10px] text-default-500">
+                    {forward.userName}
+                  </span>
                 )}
-                {hasMultipleAddresses(forward.remoteAddr) && (
+                {remoteMulti && (
                   <Chip className="shrink-0" size="sm" variant="flat">
                     {getStrategyDisplay(forward.strategy).text}
                   </Chip>
                 )}
-              </>
-            }
-            meta={meta.filter(Boolean).join(" · ")}
-            right={handle}
-            selectMode={selectMode}
-            selected={selectedIds.has(forward.id)}
-            status={getForwardRowStatus(forward.status)}
-            statusTitle={statusDisplay.text}
-            title={forward.name}
-            onPress={() => setSheetForwardId(forward.id)}
-            onSelect={() => toggleSelect(forward.id)}
-          />
+              </div>
+            </div>
+
+            {/* Col 3: Rule Status */}
+            <div className="flex items-center">
+              <StatusPill
+                label={statusDisplay.text}
+                status={getForwardRowStatus(forward.status)}
+              />
+            </div>
+
+            {/* Col 4: Live Connectivity / Latency */}
+            <div
+              className="flex items-center"
+              role="presentation"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {probe?.state === "loading" ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary-50/80 px-2 py-0.5 text-[11px] font-medium text-primary-700 dark:bg-primary/15 dark:text-primary">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  检测中
+                </span>
+              ) : probe?.state === "ok" ? (
+                <button
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums transition-colors ${
+                    (probe.avgMs ?? 0) >= 150
+                      ? "border-warning/35 bg-warning-100/80 text-warning-800 hover:bg-warning-100 dark:bg-warning/15 dark:text-warning-400"
+                      : "border-success/25 bg-success-100/80 text-success-700 hover:bg-success-100 dark:bg-success/15 dark:text-success-400"
+                  }`}
+                  title={`连通正常${probe.avgMs !== undefined ? ` · 延迟 ${probe.avgMs} ms` : ""}${probe.loss ? ` · 丢包 ${probe.loss}%` : ""}（点击查看完整诊断）`}
+                  type="button"
+                  onClick={() => handleDiagnose(forward)}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      (probe.avgMs ?? 0) >= 150 ? "bg-warning" : "bg-success"
+                    }`}
+                  />
+                  {probe.avgMs !== undefined ? `${probe.avgMs}ms` : "连通"}
+                </button>
+              ) : probe?.state === "fail" ? (
+                <button
+                  className="inline-flex items-center gap-1 rounded-full border border-danger/30 bg-danger-100/80 px-2 py-0.5 text-[11px] font-medium text-danger-700 transition-colors hover:bg-danger-100 dark:bg-danger/15 dark:text-danger-400"
+                  title={`${probe.message || "链路不通"}（点击查看诊断详情）`}
+                  type="button"
+                  onClick={() => handleDiagnose(forward)}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-danger" />
+                  不通
+                </button>
+              ) : (
+                <button
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-content1 px-2 py-0.5 text-[11px] font-medium text-default-600 transition-colors hover:border-primary/50 hover:bg-primary-50/70 hover:text-primary-800 dark:hover:bg-primary/15 dark:hover:text-primary"
+                  title="点击检测该条转发是否连通"
+                  type="button"
+                  onClick={() => void probeForwardConnectivity(forward)}
+                >
+                  <Activity className="h-3 w-3" />
+                  测连通
+                </button>
+              )}
+            </div>
+
+            {/* Col 5: Tunnel / Route */}
+            <div
+              className="min-w-0"
+              role="presentation"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                className="inline-block max-w-full truncate rounded border border-secondary/20 bg-secondary-100/80 px-1.5 py-0.5 text-[11px] font-medium text-secondary-700 transition-colors hover:border-primary/50 hover:text-primary-800 dark:bg-secondary/20 dark:text-secondary-600"
+                title={`点击筛选隧道：${forward.tunnelName || UNCATEGORIZED_FORWARD_TUNNEL_NAME}`}
+                type="button"
+                onClick={() =>
+                  setSearchParams((prev) => ({
+                    ...prev,
+                    tunnelId:
+                      prev.tunnelId === String(forward.tunnelId)
+                        ? "all"
+                        : String(forward.tunnelId),
+                  }))
+                }
+              >
+                {forward.tunnelName || UNCATEGORIZED_FORWARD_TUNNEL_NAME}
+              </button>
+            </div>
+
+            {/* Col 6: Entry Address (Click to copy) */}
+            <div className="min-w-0">
+              <button
+                className="group/copy inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-foreground transition-colors hover:bg-default-100"
+                title={`点击复制入口：${inAddrText}`}
+                type="button"
+                onClick={handleCopyEntry}
+              >
+                <span className="truncate">{inAddrText}</span>
+                <Copy className="h-3 w-3 shrink-0 text-default-400 opacity-0 transition-opacity group-hover/copy:opacity-100" />
+              </button>
+            </div>
+
+            {/* Col 7: Target Address (Click to copy) */}
+            <div className="min-w-0">
+              <button
+                className="group/copy inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 font-mono text-[11px] tabular-nums text-default-600 transition-colors hover:bg-default-100 hover:text-foreground"
+                title={`点击复制目标：${forward.remoteAddr || "-"}`}
+                type="button"
+                onClick={handleCopyTarget}
+              >
+                <span className="truncate">{remoteAddrText}</span>
+                <Copy className="h-3 w-3 shrink-0 text-default-400 opacity-0 transition-opacity group-hover/copy:opacity-100" />
+              </button>
+            </div>
+
+            {/* Col 8: Flow */}
+            <div
+              className="text-right font-mono text-[11px] font-medium tabular-nums text-foreground"
+              title={getForwardFlowText(forward)}
+            >
+              {formatFlow(flowTotal)}
+            </div>
+
+            {/* Col 9: Inline Actions + Switch */}
+            <div
+              className="flex shrink-0 items-center justify-end gap-1.5"
+              role="presentation"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {!selectMode && (
+                <>
+                  <RowActionButton
+                    title="查看完整链路诊断"
+                    onPress={() => handleDiagnose(forward)}
+                  >
+                    诊断
+                  </RowActionButton>
+                  <RowActionButton onPress={() => handleEdit(forward)}>
+                    编辑
+                  </RowActionButton>
+                  <RowActionButton
+                    onPress={() => setSheetForwardId(forward.id)}
+                  >
+                    更多
+                  </RowActionButton>
+                  <Switch
+                    isDisabled={forward.status !== 1 && forward.status !== 0}
+                    isSelected={Boolean(forward.serviceRunning)}
+                    size="sm"
+                    onValueChange={() => void handleServiceToggle(forward)}
+                  />
+                </>
+              )}
+            </div>
+          </div>
         )}
       </SortableForwardRow>
     );
@@ -2747,21 +3168,159 @@ export default function ForwardPage({
               onPress: () => setSelectMode(true),
             },
           ]}
-          placeholder="搜索规则名称"
+          placeholder="搜索名称 / 入口 IP / 端口 / 目标 / 隧道"
           primary={embedded ? addAction : undefined}
           search={searchParams.name}
           onSearch={(name) => setSearchParams((prev) => ({ ...prev, name }))}
         >
-          <Button
-            className="shrink-0"
-            color={filterCount > 0 ? "primary" : "default"}
-            size="sm"
-            variant="flat"
-            onPress={() => setIsSearchModalOpen(true)}
+          <button
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+              probingAll
+                ? "border-primary/50 bg-primary-100/90 text-primary-800 dark:bg-primary/20 dark:text-primary"
+                : "border-border bg-content1 text-default-700 hover:border-primary/45 hover:bg-surface-subtle hover:text-foreground"
+            }`}
+            disabled={probingAll || visibleForwards.length === 0}
+            title="逐条检测当前列表运行中规则的连通性与延迟"
+            type="button"
+            onClick={() => void probeAllVisible()}
           >
-            {filterCount > 0 ? `筛选 · ${filterCount}` : "筛选"}
-          </Button>
+            {probingAll ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {probingAll ? "检测连通中..." : "一键测连通"}
+          </button>
+          <button
+            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs transition-all ${
+              filterCount > 0
+                ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:bg-surface-subtle hover:text-foreground"
+            }`}
+            type="button"
+            onClick={() => setIsSearchModalOpen(true)}
+          >
+            {filterCount > 0 ? `筛选 · ${filterCount}` : "高级筛选"}
+          </button>
         </PageToolbar>
+      )}
+
+      {/* 快捷状态 + 隧道筛选胶囊栏（取代嵌套折叠分组，一键筛选且永远平铺展开） */}
+      {!selectMode && forwards.length > 0 && (
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["all", "全部", statusCounts.all, "default"],
+                ["running", "运行中", statusCounts.running, "success"],
+                ["paused", "已暂停", statusCounts.paused, "off"],
+                ...(statusCounts.error > 0
+                  ? ([["error", "异常", statusCounts.error, "danger"]] as const)
+                  : []),
+                ...(statusCounts.unreachable > 0
+                  ? ([
+                      [
+                        "unreachable",
+                        "不通",
+                        statusCounts.unreachable,
+                        "danger",
+                      ],
+                    ] as const)
+                  : []),
+              ] as const
+            ).map(([key, label, count, tone]) => (
+              <button
+                key={key}
+                aria-pressed={statusFilter === key}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-all ${
+                  statusFilter === key
+                    ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                    : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                }`}
+                type="button"
+                onClick={() => setStatusFilter(key)}
+              >
+                {tone !== "default" && (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      tone === "success"
+                        ? "bg-success"
+                        : tone === "danger"
+                          ? "bg-danger"
+                          : "bg-default-400"
+                    }`}
+                  />
+                )}
+                {label}
+                <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  {count}
+                </span>
+              </button>
+            ))}
+
+            {tunnelQuickPills.length > 1 && (
+              <>
+                <span className="mx-0.5 h-3.5 w-px bg-divider" />
+                <button
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-xs transition-all ${
+                    searchParams.tunnelId === "all"
+                      ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                      : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                  }`}
+                  type="button"
+                  onClick={() =>
+                    setSearchParams((prev) => ({ ...prev, tunnelId: "all" }))
+                  }
+                >
+                  全部隧道
+                </button>
+                {tunnelQuickPills.map((tp) => {
+                  const active = searchParams.tunnelId === String(tp.id);
+
+                  return (
+                    <button
+                      key={tp.id}
+                      className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-xs transition-all ${
+                        active
+                          ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                          : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                      }`}
+                      type="button"
+                      onClick={() =>
+                        setSearchParams((prev) => ({
+                          ...prev,
+                          tunnelId: active ? "all" : String(tp.id),
+                        }))
+                      }
+                    >
+                      <span className="max-w-[10rem] truncate">{tp.name}</span>
+                      <span className="font-mono text-[11px] tabular-nums opacity-70">
+                        {tp.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+
+          <div className="ml-auto hidden items-center gap-2 font-mono text-[11px] tabular-nums text-default-500 xl:flex">
+            <span>
+              显示{" "}
+              <strong className="font-semibold text-foreground">
+                {visibleForwards.length}
+              </strong>{" "}
+              条
+            </span>
+            <span className="text-divider">·</span>
+            <span>
+              合计流量{" "}
+              <strong className="font-semibold text-foreground">
+                {formatFlow(totalVisibleFlow)}
+              </strong>
+            </span>
+          </div>
+        </div>
       )}
 
       {batchProgress.active && (
@@ -2786,16 +3345,19 @@ export default function ForwardPage({
           action={addAction}
           text="还没有转发规则。新建一条，把入口端口的流量转发到目标地址"
         />
-      ) : sortedForwards.length === 0 ? (
+      ) : visibleForwards.length === 0 ? (
         <EmptyHint
           action={{
             key: "reset",
             label: "清空条件",
-            onPress: resetSearchParams,
+            onPress: () => {
+              setStatusFilter("all");
+              resetSearchParams();
+            },
           }}
           text="没有匹配的规则"
         />
-      ) : compactMode ? (
+      ) : (
         <DndContext
           collisionDetection={pointerWithin}
           sensors={sensors}
@@ -2805,90 +3367,30 @@ export default function ForwardPage({
             items={sortableForwardIds}
             strategy={rectSortingStrategy}
           >
-            <ListGroup>
-              {sortedForwards.map((forward) => renderForwardRow(forward, true))}
-            </ListGroup>
+            <div className="overflow-x-auto rounded-xl border border-border bg-content1 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
+              <div className="min-w-[1080px]">
+                <div
+                  className={`border-b border-border bg-surface-header px-3 py-2 text-[11px] font-semibold text-default-600 ${FORWARD_TABLE_GRID}`}
+                >
+                  <div>ID</div>
+                  <div>名称</div>
+                  <div>状态</div>
+                  <div>连通性 / 延迟</div>
+                  <div>线路 / 隧道</div>
+                  <div>入口点</div>
+                  <div>目标地址</div>
+                  <div className="text-right">流量</div>
+                  <div className="text-right">操作</div>
+                </div>
+                <div className="flex flex-col">
+                  {visibleForwards.map((forward, index) =>
+                    renderForwardTableRow(forward, index),
+                  )}
+                </div>
+              </div>
+            </div>
           </SortableContext>
         </DndContext>
-      ) : (
-        <div className="space-y-6">
-          {groupedForwards.map((group) => {
-            const isSelfGroup =
-              isAdmin && tokenUserId !== null && group.userId === tokenUserId;
-            const groupForwardCount = group.tunnels.reduce(
-              (total, tunnel) => total + tunnel.items.length,
-              0,
-            );
-
-            return (
-              <section
-                key={`group-${group.userId}-${group.userName}`}
-                className="space-y-4"
-              >
-                {groupedForwards.length > 1 && (
-                  <div className="flex items-center gap-2 px-1">
-                    <span className="text-sm font-semibold">
-                      {group.userName}
-                    </span>
-                    {isSelfGroup && (
-                      <Chip size="sm" variant="flat">
-                        我的
-                      </Chip>
-                    )}
-                    <span className="text-xs text-default-400">
-                      {groupForwardCount} 条规则
-                    </span>
-                  </div>
-                )}
-                <DndContext
-                  collisionDetection={pointerWithin}
-                  sensors={sensors}
-                  onDragEnd={handleDragEnd}
-                >
-                  <SortableContext
-                    items={group.tunnels.map((tunnel) =>
-                      buildTunnelGroupSortableId(
-                        group.userId,
-                        tunnel.tunnelKey,
-                      ),
-                    )}
-                    strategy={verticalListSortingStrategy}
-                  >
-                    <div className="space-y-4">
-                      {group.tunnels.map((tunnel) => (
-                        <SortableTunnelGroup
-                          key={`group-${group.userId}-${tunnel.tunnelKey}`}
-                          collapsed={
-                            sanitizedCollapsedTunnelGroups[
-                              buildTunnelGroupCollapseKey(
-                                group.userId,
-                                tunnel.tunnelKey,
-                              )
-                            ] === true
-                          }
-                          groupUserId={group.userId}
-                          sensors={sensors}
-                          tunnel={tunnel}
-                          onDragEnd={handleDragEnd}
-                          onToggleCollapsed={() =>
-                            toggleTunnelGroupCollapsed(
-                              group.userId,
-                              tunnel.tunnelKey,
-                            )
-                          }
-                        >
-                          {tunnel.items.map((forward) =>
-                            renderForwardRow(forward, false),
-                          )}
-                        </SortableTunnelGroup>
-                      ))}
-                    </div>
-                  </SortableContext>
-                </DndContext>
-              </section>
-            );
-          })}
-        </div>
       )}
 
       {(() => {

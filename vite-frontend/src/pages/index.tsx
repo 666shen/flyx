@@ -252,7 +252,7 @@ export default function IndexPage() {
     <div className="relative flex flex-col min-h-screen bg-mesh-gradient overflow-hidden">
       <section className="flex flex-col items-center justify-center flex-1 w-full p-4 relative z-10">
         <div className="w-full max-w-[380px] px-4 sm:px-0">
-          <Card className="w-full border-0 bg-transparent p-0">
+          <Card className="w-full border border-border bg-content1 p-1 shadow-[0_6px_24px_rgba(60,42,20,0.08)]">
             <CardHeader className="pb-0 pt-6 px-6 flex-col items-center">
               <BrandLogo className="w-10 h-10 mb-4" size={40} />
               <h1 className="text-2xl font-bold tracking-tight text-foreground">
@@ -269,7 +269,7 @@ export default function IndexPage() {
                     <Input
                       classNames={{
                         inputWrapper:
-                          "bg-background border border-input h-10 rounded-md",
+                          "bg-surface-subtle border border-input h-10 rounded-lg",
                         input: "text-base font-medium",
                       }}
                       errorMessage={errors.username}
@@ -288,7 +288,7 @@ export default function IndexPage() {
                     <Input
                       classNames={{
                         inputWrapper:
-                          "bg-background border border-input h-10 rounded-md",
+                          "bg-surface-subtle border border-input h-10 rounded-lg",
                         input: "text-base font-medium tracking-wider",
                       }}
                       isDisabled={loading}

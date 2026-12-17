@@ -1442,12 +1442,24 @@ export default function SubscriptionPage() {
   );
 
   return (
-    <AnimatedPage className="px-4 py-6 lg:px-10 lg:py-8">
+    <AnimatedPage className="px-3.5 py-3 lg:px-5 lg:py-3.5">
       <PageHeader
         description={
           tab === "subs"
             ? "每个订阅一个链接：选节点组、分流和链式代理，客户端自动识别格式"
             : "节点组：从自建、导入的节点和订阅源里挑选，筛选、改名后给订阅用，多个订阅可以共用"
+        }
+        extra={
+          <div className="-mb-3">
+            <PageTabs
+              tabs={[
+                { key: "subs", label: "订阅", badge: subs.length },
+                { key: "groups", label: "节点组", badge: groups.length },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          </div>
         }
         title="订阅"
       />
@@ -1460,14 +1472,6 @@ export default function SubscriptionPage() {
         onClose={() => setTemplatesOpen(false)}
       />
 
-      <PageTabs
-        tabs={[
-          { key: "subs", label: "订阅", badge: subs.length },
-          { key: "groups", label: "节点组", badge: groups.length },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
       <PageToolbar
         placeholder={tab === "subs" ? "搜索订阅名称或备注" : "搜索节点组名称"}
         primary={
@@ -1514,11 +1518,11 @@ export default function SubscriptionPage() {
           }
         />
       ) : (
-        <>
+        <div className="overflow-hidden rounded-xl border border-border bg-content1 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
           <div className="flex flex-col">
             {shownSubs.map((s, i) => row(s, i))}
           </div>
-        </>
+        </div>
       )}
 
       {/* Detail: import into a client, copy links, actions. */}

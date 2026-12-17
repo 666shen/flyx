@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import toast from "react-hot-toast";
+import { LayoutGrid, Table2 } from "lucide-react";
 import {
   DndContext,
   KeyboardSensor,
@@ -97,7 +98,11 @@ import {
   UpgradeNodeModal,
 } from "@/pages/node/agent-modals";
 import { NodeFilterModal } from "@/pages/node/filter-modal";
-import { NodeRow } from "@/pages/node/node-row";
+import {
+  NODE_TABLE_GRID,
+  NodeRow,
+  type NodeViewMode,
+} from "@/pages/node/node-row";
 import { formatSpeed, formatUptime, formatFlow } from "@/pages/node/format";
 import { useWideNodeLayout } from "@/pages/node/use-wide-node-layout";
 
@@ -181,6 +186,13 @@ export default function NodePage({
   const [billingNode, setBillingNode] = useState<Node | null>(null);
   // The 分组 chip picked above the list ("" = all, "\u0000" = no group).
   const [groupFilter, setGroupFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "online" | "offline"
+  >("all");
+  const [viewMode, setViewMode] = useLocalStorageState<NodeViewMode>(
+    "node-view-mode",
+    "table",
+  );
   const [nodeToRollback, setNodeToRollback] = useState<Node | null>(null);
   const [nodeToDelete, setNodeToDelete] = useState<Node | null>(null);
   const [protocolDisabled, setProtocolDisabled] = useState(false);
@@ -1400,16 +1412,21 @@ export default function NodePage({
   );
 
   const filteredLocalNodes = useMemo(() => {
-    const keywordFiltered = filterNodesByKeyword(
-      localNodes,
-      localSearchKeyword,
-    ).filter(
-      (n) =>
-        !groupFilter ||
-        (groupFilter === NO_GROUP
-          ? !n.group?.trim()
-          : n.group?.trim() === groupFilter),
-    );
+    const keywordFiltered = filterNodesByKeyword(localNodes, localSearchKeyword)
+      .filter(
+        (n) =>
+          !groupFilter ||
+          (groupFilter === NO_GROUP
+            ? !n.group?.trim()
+            : n.group?.trim() === groupFilter),
+      )
+      .filter((n) =>
+        statusFilter === "online"
+          ? n.connectionStatus === "online"
+          : statusFilter === "offline"
+            ? n.connectionStatus !== "online"
+            : true,
+      );
 
     if (nodeFilterMode === "all") {
       return keywordFiltered;
@@ -1435,7 +1452,31 @@ export default function NodePage({
     localSearchKeyword,
     nodeFilterMode,
     groupFilter,
+    statusFilter,
   ]);
+
+  const localOnlineCount = useMemo(
+    () => localNodes.filter((n) => n.connectionStatus === "online").length,
+    [localNodes],
+  );
+  const localOfflineCount = localNodes.length - localOnlineCount;
+  const liveTotals = useMemo(() => {
+    let up = 0;
+    let down = 0;
+    let monthSum = 0;
+
+    for (const n of localNodes) {
+      if (n.connectionStatus === "online" && n.systemInfo) {
+        up += n.systemInfo.netOutSpeed ?? n.systemInfo.uploadSpeed ?? 0;
+        down += n.systemInfo.netInSpeed ?? n.systemInfo.downloadSpeed ?? 0;
+      }
+      const m = monthTraffic[String(n.id)];
+
+      if (m) monthSum += m[0] + m[1];
+    }
+
+    return { up, down, monthSum };
+  }, [localNodes, monthTraffic]);
 
   const filteredRemoteNodes = useMemo(
     () => filterNodesByKeyword(remoteNodes, remoteSearchKeyword),
@@ -1460,7 +1501,7 @@ export default function NodePage({
   const isDisplayFiltered =
     hasKeywordSearch ||
     (canUseExpiryFilter && hasActiveFilters) ||
-    (activeTab === "local" && groupFilter !== "");
+    (activeTab === "local" && (groupFilter !== "" || statusFilter !== "all"));
 
   const sortableNodeIds = useMemo(
     () => displayNodes.map((n) => n.id),
@@ -1476,6 +1517,9 @@ export default function NodePage({
       setSheetNodeId,
       setRouteNode,
       setTrendNode,
+      onOpenMonitor,
+      onOpenInstall: openInstallSelector,
+      onOpenEdit: handleEdit,
     }),
     [
       toggleSelect,
@@ -1484,6 +1528,9 @@ export default function NodePage({
       setSheetNodeId,
       setRouteNode,
       setTrendNode,
+      onOpenMonitor,
+      openInstallSelector,
+      handleEdit,
     ],
   );
 
@@ -1576,49 +1623,132 @@ export default function NodePage({
               active={nodeFilterMode !== "all"}
               onPress={() => setIsFilterModalOpen(true)}
             >
-              {nodeFilterMode !== "all" ? "已筛选" : "筛选"}
+              {nodeFilterMode !== "all" ? "到期: 已筛" : "到期"}
             </ToolbarButton>
           )}
+          <div className="inline-flex h-8 items-center rounded-lg border border-border bg-content1 p-0.5">
+            <button
+              aria-pressed={viewMode === "table"}
+              className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors ${
+                viewMode === "table"
+                  ? "bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                  : "text-default-500 hover:text-foreground"
+              }`}
+              title="高密度表格视图"
+              type="button"
+              onClick={() => setViewMode("table")}
+            >
+              <Table2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">表格</span>
+            </button>
+            <button
+              aria-pressed={viewMode === "card"}
+              className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors ${
+                viewMode === "card"
+                  ? "bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                  : "text-default-500 hover:text-foreground"
+              }`}
+              title="自适应铺满卡片视图"
+              type="button"
+              onClick={() => setViewMode("card")}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">卡片</span>
+            </button>
+          </div>
         </PageToolbar>
       )}
 
-      {activeTab === "local" && nodeGroups.length > 0 && (
-        // The admin's 分组: pick one to list only its servers.
-        <nav aria-label="按分组筛选" className="mb-2 flex flex-wrap gap-1.5">
-          {[
-            ["", "全部", localNodes.length] as const,
-            ...nodeGroups.map(
-              (g) =>
-                [
-                  g,
-                  g,
-                  localNodes.filter((n) => n.group?.trim() === g).length,
-                ] as const,
-            ),
-            [
-              NO_GROUP,
-              "未分组",
-              localNodes.filter((n) => !n.group?.trim()).length,
-            ] as const,
-          ]
-            .filter(([key, , count]) => key === "" || count > 0)
-            .map(([key, label, count]) => (
+      {/* 单行状态 + 分组筛选胶囊 + 汇总带宽速率条 */}
+      {activeTab === "local" && localNodes.length > 0 && (
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["all", "全部", localNodes.length, "default"],
+                ["online", "在线", localOnlineCount, "success"],
+                ["offline", "离线", localOfflineCount, "danger"],
+              ] as const
+            ).map(([key, label, count, tone]) => (
               <button
-                key={key || "all"}
-                aria-pressed={groupFilter === key}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-                  groupFilter === key
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-dashed border-divider text-default-600 hover:bg-default-100"
+                key={key}
+                aria-pressed={statusFilter === key}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-all ${
+                  statusFilter === key
+                    ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                    : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
                 }`}
                 type="button"
-                onClick={() => setGroupFilter(key)}
+                onClick={() => setStatusFilter(key)}
               >
+                {tone !== "default" && (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      tone === "success" ? "bg-success" : "bg-danger"
+                    }`}
+                  />
+                )}
                 {label}
-                <span className="tabular-nums opacity-60">{count}</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  {count}
+                </span>
               </button>
             ))}
-        </nav>
+
+            {nodeGroups.length > 0 && (
+              <>
+                <span className="mx-0.5 h-3.5 w-px bg-divider" />
+                {[
+                  ["", "全部分组", localNodes.length] as const,
+                  ...nodeGroups.map(
+                    (g) =>
+                      [
+                        g,
+                        g,
+                        localNodes.filter((n) => n.group?.trim() === g).length,
+                      ] as const,
+                  ),
+                  [
+                    NO_GROUP,
+                    "未分组",
+                    localNodes.filter((n) => !n.group?.trim()).length,
+                  ] as const,
+                ]
+                  .filter(([key, , count]) => key === "" || count > 0)
+                  .map(([key, label, count]) => (
+                    <button
+                      key={key || "all-groups"}
+                      aria-pressed={groupFilter === key}
+                      className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-xs transition-all ${
+                        groupFilter === key
+                          ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                          : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                      }`}
+                      type="button"
+                      onClick={() => setGroupFilter(key)}
+                    >
+                      {label}
+                      <span className="font-mono text-[11px] tabular-nums opacity-70">
+                        {count}
+                      </span>
+                    </button>
+                  ))}
+              </>
+            )}
+          </div>
+
+          <div className="ml-auto hidden items-center gap-2 font-mono text-[11px] tabular-nums text-default-500 md:flex">
+            <span>↑ {formatSpeed(liveTotals.up)}</span>
+            <span>↓ {formatSpeed(liveTotals.down)}</span>
+            <span className="text-divider">·</span>
+            <span>
+              本月{" "}
+              <strong className="font-semibold text-foreground">
+                {formatFlow(liveTotals.monthSum)}
+              </strong>
+            </span>
+          </div>
+        </div>
       )}
 
       {/* A connection that comes up within a moment needs no notice. */}
@@ -1660,22 +1790,58 @@ export default function NodePage({
             items={sortableNodeIds}
             strategy={rectSortingStrategy}
           >
-            <div className="flex flex-col">
-              {displayNodes.map((node) => (
-                <NodeRow
-                  key={node.id}
-                  actions={rowActions}
-                  isDisplayFiltered={isDisplayFiltered}
-                  month={monthTraffic[String(node.id)]}
-                  node={node}
-                  probing={probingIds.has(node.id)}
-                  progress={upgradeProgress[node.id]}
-                  selectMode={selectMode}
-                  selected={selectedIds.has(node.id)}
-                  wide={wide}
-                />
-              ))}
-            </div>
+            {viewMode === "card" ? (
+              <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
+                {displayNodes.map((node) => (
+                  <NodeRow
+                    key={node.id}
+                    actions={rowActions}
+                    isDisplayFiltered={isDisplayFiltered}
+                    month={monthTraffic[String(node.id)]}
+                    node={node}
+                    probing={probingIds.has(node.id)}
+                    progress={upgradeProgress[node.id]}
+                    selectMode={selectMode}
+                    selected={selectedIds.has(node.id)}
+                    viewMode={viewMode}
+                    wide={wide}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-xl border border-border bg-content1 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
+                {wide && (
+                  <div
+                    className={`hidden border-b border-border bg-surface-header px-3 py-2 text-[11px] font-semibold text-default-600 ${NODE_TABLE_GRID}`}
+                  >
+                    <div>状态</div>
+                    <div>服务器 / 地址</div>
+                    <div>资源负载 (CPU · 内存 · 磁盘)</div>
+                    <div>实时速率</div>
+                    <div>本月流量</div>
+                    <div className="text-right">网络延迟</div>
+                    <div className="text-right">快捷操作</div>
+                  </div>
+                )}
+                <div className="flex flex-col">
+                  {displayNodes.map((node) => (
+                    <NodeRow
+                      key={node.id}
+                      actions={rowActions}
+                      isDisplayFiltered={isDisplayFiltered}
+                      month={monthTraffic[String(node.id)]}
+                      node={node}
+                      probing={probingIds.has(node.id)}
+                      progress={upgradeProgress[node.id]}
+                      selectMode={selectMode}
+                      selected={selectedIds.has(node.id)}
+                      viewMode={viewMode}
+                      wide={wide}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </SortableContext>
         </DndContext>
       )}

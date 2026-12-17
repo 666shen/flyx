@@ -8,7 +8,15 @@ import type {
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { ChevronDown, Copy } from "lucide-react";
+import {
+  Activity,
+  ChevronDown,
+  Copy,
+  LayoutGrid,
+  Loader2,
+  RefreshCw,
+  Table2,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 import { getStoredValue, setStoredValue } from "@/utils/identity-storage";
@@ -32,7 +40,14 @@ import {
   StaggerList,
 } from "@/components/animated-page";
 import { PageLoadingState } from "@/components/page-state";
-import { PageHeader, PageTabs, PageToolbar } from "@/components/page-kit";
+import {
+  PageHeader,
+  PageTabs,
+  PageToolbar,
+  RowActionButton,
+  StatusPill,
+  type RowStatus,
+} from "@/components/page-kit";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import {
   markPageCached,
@@ -40,7 +55,6 @@ import {
   useCachedState,
 } from "@/hooks/use-cached-state";
 import { useVisiblePolling } from "@/hooks/use-visible-polling";
-import { GroupHeader, groupItems, useCollapsed } from "@/pages/inbound/group";
 import { LatencyCell } from "@/components/latency-cell";
 import { RouteModal } from "@/components/route-modal";
 import { LatencyTrendModal } from "@/components/lazy-charts";
@@ -236,12 +250,15 @@ export default function InboundPage() {
     "inbounds",
     [],
   );
-  const [isCollapsed, toggleCollapsed] = useCollapsed();
   const [searchKeyword, setSearchKeyword] = useLocalStorageState(
     "inbound-search-keyword",
     "",
   );
   const [nodeFilter, setNodeFilter] = useState("");
+  const [viewMode, setViewMode] = useLocalStorageState<"table" | "card">(
+    "inbound-view-mode",
+    "table",
+  );
   const [tagFilter, setTagFilter] = useLocalStorageState(
     "inbound-tag-filter",
     "",
@@ -404,11 +421,34 @@ export default function InboundPage() {
     );
   }, [inbounds, searchKeyword, nodeFilter, activeTag]);
 
-  // Grouped by server, imported nodes last; one group shows as a flat list.
-  const inboundGroups = groupItems(filtered, groupKeyOf, (_key, i) =>
-    groupLabelOf(i),
-  ).sort((a, b) => groupRank(a.key) - groupRank(b.key));
-  const grouped = new Set(inbounds.map(groupKeyOf)).size > 1;
+  // Keep imported nodes after self-hosted ones, sorted cleanly in one flat list.
+  const flatFiltered = useMemo(
+    () =>
+      [...filtered].sort((a, b) => {
+        const ra = groupRank(groupKeyOf(a));
+        const rb = groupRank(groupKeyOf(b));
+
+        if (ra !== rb) return ra - rb;
+        const ga = groupLabelOf(a).localeCompare(groupLabelOf(b), "zh-CN");
+
+        if (ga !== 0) return ga;
+
+        return a.name.localeCompare(b.name, "zh-CN");
+      }),
+    [filtered],
+  );
+
+  const nodeCounts = useMemo(() => {
+    const m = new Map<string, number>();
+
+    for (const i of inbounds) {
+      const k = groupKeyOf(i);
+
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+
+    return m;
+  }, [inbounds]);
 
   const openCreate = () => {
     const firstKernelNode = kernels[0]?.nodeId;
@@ -637,9 +677,14 @@ export default function InboundPage() {
     }
   };
 
-  const gridClass = "flex flex-col";
+  const INBOUND_TABLE_GRID =
+    "lg:grid lg:grid-cols-[78px_minmax(195px,1.25fr)_minmax(190px,1.05fr)_minmax(130px,0.75fr)_minmax(180px,0.95fr)_88px_196px] lg:items-center lg:gap-2";
+  const gridClass =
+    viewMode === "card"
+      ? "grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]"
+      : "flex flex-col";
 
-  const renderInbound = (item: InboundApiItem) => {
+  const renderInbound = (item: InboundApiItem, index = 0) => {
     const probe = item.probe?.skipped ? undefined : item.probe;
     const kernelBad =
       item.enabled && !item.external && item.kernelStatus !== "running";
@@ -647,35 +692,75 @@ export default function InboundPage() {
     const unreachable =
       item.enabled && !kernelBad && probe !== undefined && !probe.ok;
     const running = item.enabled && !kernelBad && !unreachable;
-    // The group header already names the server.
     const where = item.external
-      ? grouped
-        ? item.listen
+      ? item.listen
+        ? `${item.listen} · 导入`
         : EXTERNAL_LABEL
-      : grouped
-        ? (KERNEL_LABELS[item.kernelType] ?? item.kernelType)
-        : item.nodeName;
+      : `${item.nodeName} · ${KERNEL_LABELS[item.kernelType] ?? item.kernelType}`;
 
     const selected = selectMode && selectedIds.has(item.id);
-    // Built inbounds show their node's latency and routes on the 节点
-    // page; only imported nodes, which have no node here, measure their own.
-    const latency =
-      item.external && item.enabled && item.probe?.skipped !== true ? (
-        <LatencyCell
-          probe={probe}
-          probing={probingIds.has(item.id)}
-          onProbe={() => probeOne(item.id)}
-        />
-      ) : null;
+    const hasProbeData = Boolean(
+      probe &&
+        (probe.ok !== undefined ||
+          (probe.points && probe.points.length > 0) ||
+          probe.latencyMs !== undefined),
+    );
+    // Show full connectivity/latency details for ALL nodes (self-hosted & imported).
+    const connectivity = !item.enabled ? (
+      <span className="text-[11px] text-default-400">已停用</span>
+    ) : hasProbeData ? (
+      <LatencyCell
+        probe={probe}
+        probing={probingIds.has(item.id)}
+        onProbe={() => probeOne(item.id)}
+        onShowRoute={
+          !item.external
+            ? () => setRouteNode({ id: item.nodeId, name: item.nodeName })
+            : undefined
+        }
+        onShowTrend={
+          !item.external
+            ? () => setTrendNode({ id: item.nodeId, name: item.nodeName })
+            : undefined
+        }
+      />
+    ) : (
+      <button
+        className="inline-flex items-center gap-1 rounded-full border border-border bg-content1 px-2 py-0.5 text-[11px] font-medium text-default-600 transition-colors hover:border-primary/50 hover:bg-primary-50/70 hover:text-primary-800 dark:hover:bg-primary/15 dark:hover:text-primary"
+        disabled={probingIds.has(item.id)}
+        title="点击检测该节点连通性与延迟"
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          void probeOne(item.id);
+        }}
+      >
+        {probingIds.has(item.id) ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <Activity className="h-3 w-3" />
+        )}
+        {probingIds.has(item.id) ? "检测中" : "测连通"}
+      </button>
+    );
     const activate = () =>
       selectMode ? toggleSelect(item.id) : setSheetFor(item.id);
-    const dotClass = unreachable
-      ? "bg-danger"
+    const rowStatus: RowStatus = unreachable
+      ? "bad"
       : running
-        ? "bg-success"
+        ? "ok"
         : item.enabled
-          ? "bg-warning"
-          : "bg-default-300";
+          ? "warn"
+          : "off";
+    const statusLabel = unreachable
+      ? "异常"
+      : running
+        ? "正常"
+        : item.enabled
+          ? item.kernelStatus === "offline"
+            ? "离线"
+            : "告警"
+          : "停用";
     const stateText = unreachable
       ? `连不上：${probe?.error ?? ""}`
       : running
@@ -687,6 +772,7 @@ export default function InboundPage() {
         : item.enabled
           ? kernelStatusText(item.kernelStatus)
           : "已停用";
+    const isAlert = unreachable || kernelBad;
 
     const badges = (
       <>
@@ -773,12 +859,126 @@ export default function InboundPage() {
       </>
     );
 
+    if (viewMode === "card") {
+      return (
+        <div
+          key={item.id}
+          aria-pressed={selectMode ? selected : undefined}
+          className={`group flex h-full cursor-pointer flex-col justify-between gap-2 rounded-xl border px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(60,42,20,0.04)] transition-all ${
+            selected
+              ? "border-primary/60 bg-primary-50/75 dark:bg-primary/15"
+              : isAlert
+                ? "border-danger/30 bg-danger-50/45 hover:border-danger/50 dark:bg-danger-900/10"
+                : "border-border bg-content1 hover:border-primary/45 hover:bg-surface-subtle"
+          }`}
+          role="button"
+          tabIndex={0}
+          onClick={activate}
+          onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              activate();
+            }
+          }}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              {selectMode && (
+                <div
+                  className="flex shrink-0"
+                  role="presentation"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Checkbox
+                    aria-label={`选择 ${item.name}`}
+                    isSelected={selected}
+                    onValueChange={() => toggleSelect(item.id)}
+                  />
+                </div>
+              )}
+              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
+                {item.name}
+              </span>
+              <StatusPill
+                label={statusLabel}
+                status={rowStatus}
+                title={stateText}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-default-500">
+              <span className="rounded border border-secondary/20 bg-secondary-100/80 px-1.5 py-0 text-secondary-700 dark:bg-secondary/20 dark:text-secondary-600">
+                {describeInbound(item)} :{item.port}
+              </span>
+              <span className="truncate">{where}</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 empty:hidden">
+              {badges}
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-2 pt-0.5"
+              role="presentation"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="text-[11px] text-default-400">连通性</span>
+              <div>{connectivity}</div>
+            </div>
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-2 border-t border-divider/70 pt-2"
+            role="presentation"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span
+              className="font-mono text-[11px] font-medium tabular-nums text-default-600"
+              title={`↑ ${formatTraffic(item.uploadBytes)} · ↓ ${formatTraffic(item.downloadBytes)}`}
+            >
+              {formatTraffic(item.uploadBytes + item.downloadBytes)}
+            </span>
+            {!selectMode && (
+              <div className="flex items-center gap-1">
+                <RowActionButton onPress={() => setSharing(item)}>
+                  分享
+                </RowActionButton>
+                <RowActionButton onPress={() => setRelaying(item)}>
+                  中转
+                </RowActionButton>
+                <RowActionButton
+                  onPress={() =>
+                    item.external ? setExternalEdit(item) : openEdit(item)
+                  }
+                >
+                  编辑
+                </RowActionButton>
+                <Switch
+                  isDisabled={toggling === item.id}
+                  isSelected={item.enabled}
+                  size="sm"
+                  onValueChange={() => handleToggle(item)}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         key={item.id}
         aria-pressed={selectMode ? selected : undefined}
-        className={`list-row group flex w-full cursor-pointer items-center gap-3 border-b border-divider px-2 py-3 text-left transition-colors ${
-          selected ? "bg-default-100" : "hover:bg-default-50"
+        className={`list-row group flex w-full cursor-pointer flex-wrap items-center gap-2 border-b border-divider px-3 py-2 text-left text-xs transition-colors last:border-b-0 ${INBOUND_TABLE_GRID} ${
+          selected
+            ? "bg-primary-50/80 dark:bg-primary/15"
+            : isAlert
+              ? "bg-danger-50/45 hover:bg-danger-50/75 dark:bg-danger-900/10"
+              : index % 2 === 1
+                ? "bg-surface-subtle/45 hover:bg-surface-subtle"
+                : "bg-content1 hover:bg-surface-subtle"
         }`}
         data-selected={selected ? "true" : undefined}
         role="button"
@@ -792,65 +992,92 @@ export default function InboundPage() {
           }
         }}
       >
-        {selectMode && (
-          <div
-            className="flex shrink-0"
-            role="presentation"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Checkbox
-              aria-label={`选择 ${item.name}`}
-              isSelected={selected}
-              onValueChange={() => toggleSelect(item.id)}
-            />
-          </div>
-        )}
-        <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
-          title={stateText}
-        />
-        <div className="min-w-0 flex-1">
-          {/* Badges wrap under the name rather than squeezing it out. */}
+        {/* Col 1: Checkbox + Status */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {selectMode && (
+            <div
+              className="flex shrink-0"
+              role="presentation"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Checkbox
+                aria-label={`选择 ${item.name}`}
+                isSelected={selected}
+                onValueChange={() => toggleSelect(item.id)}
+              />
+            </div>
+          )}
+          <StatusPill
+            label={statusLabel}
+            status={rowStatus}
+            title={stateText}
+          />
+        </div>
+
+        {/* Col 2: Name & Tags */}
+        <div className="min-w-0 flex-1 lg:flex-none">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span className="min-w-0 max-w-full truncate">{item.name}</span>
+            <span className="min-w-0 max-w-full truncate text-[13px] font-semibold text-foreground">
+              {item.name}
+            </span>
             {badges}
           </div>
-          <div className="truncate text-xs text-default-400">
-            {describeInbound(item)} · {item.port}
-            {where ? ` · ${where}` : ""}
-            <span className="sm:hidden">
-              {" "}
-              · {formatTraffic(item.uploadBytes + item.downloadBytes)}
-            </span>
+          <div className="mt-0.5 truncate font-mono text-[11px] text-default-400 lg:hidden">
+            {describeInbound(item)} :{item.port} · {where} ·{" "}
+            {formatTraffic(item.uploadBytes + item.downloadBytes)}
           </div>
         </div>
-        {latency && (
-          <div className="flex shrink-0 justify-end sm:w-32">{latency}</div>
-        )}
+
+        {/* Col 3: Protocol & Port */}
+        <div className="hidden min-w-0 lg:block">
+          <span className="inline-block max-w-full truncate rounded border border-secondary/20 bg-secondary-100/80 px-1.5 py-0.5 font-mono text-[11px] text-secondary-700 dark:bg-secondary/20 dark:text-secondary-600">
+            {describeInbound(item)} :{item.port}
+          </span>
+        </div>
+
+        {/* Col 4: Server / Kernel */}
+        <div className="hidden min-w-0 truncate text-default-600 lg:block">
+          {where}
+        </div>
+
+        {/* Col 5: Connectivity / Latency */}
         <div
-          className="hidden w-36 shrink-0 text-right text-sm tabular-nums sm:block"
+          className="hidden items-center justify-end lg:flex"
+          role="presentation"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {connectivity}
+        </div>
+
+        {/* Col 6: Traffic */}
+        <div
+          className="hidden text-right font-mono font-medium tabular-nums text-foreground lg:block"
           title={`↑ ${formatTraffic(item.uploadBytes)} · ↓ ${formatTraffic(item.downloadBytes)}`}
         >
           {formatTraffic(item.uploadBytes + item.downloadBytes)}
         </div>
-        {/* Quick actions appear on hover; the row's menu has them too. */}
+
+        {/* Col 7: Quick Actions + Switch */}
         <div
-          className={`hidden shrink-0 gap-1 opacity-0 transition-opacity group-hover:opacity-100 ${selectMode ? "" : "md:flex"}`}
+          className={`ml-auto flex shrink-0 items-center justify-end gap-1 lg:ml-0 ${selectMode ? "hidden" : ""}`}
           role="presentation"
           onClick={(e) => e.stopPropagation()}
         >
-          <Button size="sm" variant="light" onPress={() => setSharing(item)}>
-            分享
-          </Button>
-          <Button size="sm" variant="light" onPress={() => setRelaying(item)}>
-            中转
-          </Button>
-        </div>
-        <div
-          className={`shrink-0 ${selectMode ? "hidden" : ""}`}
-          role="presentation"
-          onClick={(e) => e.stopPropagation()}
-        >
+          <div className="hidden items-center gap-1 sm:flex">
+            <RowActionButton onPress={() => setSharing(item)}>
+              分享
+            </RowActionButton>
+            <RowActionButton onPress={() => setRelaying(item)}>
+              中转
+            </RowActionButton>
+            <RowActionButton
+              onPress={() =>
+                item.external ? setExternalEdit(item) : openEdit(item)
+              }
+            >
+              编辑
+            </RowActionButton>
+          </div>
           <Switch
             isDisabled={toggling === item.id}
             isSelected={item.enabled}
@@ -881,13 +1108,29 @@ export default function InboundPage() {
       },
     ];
 
+  const totalInboundFlow = inbounds.reduce(
+    (sum, i) => sum + i.uploadBytes + i.downloadBytes,
+    0,
+  );
+  const enabledInboundCount = inbounds.filter((i) => i.enabled).length;
+
   return (
-    <AnimatedPage className="px-4 py-6 lg:px-10 lg:py-8">
+    <AnimatedPage className="px-3.5 py-3 lg:px-5 lg:py-3.5">
       <PageHeader
         description="客户端最终连上的节点：在自己的服务器上搭建，或导入现成的"
+        extra={
+          <>
+            <div className="-mb-3">
+              <PageTabs tabs={tabs} value={tab} onChange={setTab} />
+            </div>
+            <span className="hidden font-mono text-[11px] text-default-500 xl:inline">
+              启用 {enabledInboundCount}/{inbounds.length} · 累计{" "}
+              {formatTraffic(totalInboundFlow)}
+            </span>
+          </>
+        }
         title="节点"
       />
-      <PageTabs tabs={tabs} value={tab} onChange={setTab} />
 
       {tab === "sources" && (
         <RemoteSourcesSection
@@ -901,12 +1144,6 @@ export default function InboundPage() {
           {!selectMode && (
             <PageToolbar
               more={[
-                {
-                  key: "probe",
-                  label: probing ? "检测中…" : "检测节点连通性",
-                  disabled: probing || inbounds.length === 0,
-                  onPress: runProbe,
-                },
                 {
                   key: "import",
                   label: "导入节点",
@@ -929,31 +1166,29 @@ export default function InboundPage() {
               search={searchKeyword}
               onSearch={setSearchKeyword}
             >
-              {nodeOptions.length > 1 && (
-                // appearance-none: the browser's own arrow ignored the
-                // padding and stuck out of the pill.
-                <div className="relative max-w-[10rem] shrink-0">
-                  <select
-                    aria-label="按服务器筛选"
-                    className="h-8 w-full appearance-none truncate rounded-md bg-transparent pl-2.5 pr-8 text-sm text-default-500 outline-none hover:bg-default-100 hover:text-foreground"
-                    value={nodeFilter}
-                    onChange={(e) => setNodeFilter(e.target.value)}
-                  >
-                    <option value="">全部服务器</option>
-                    {nodeOptions.map(([id, name]) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-default-400" />
-                </div>
-              )}
+              <button
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  probing
+                    ? "border-primary/50 bg-primary-100/90 text-primary-800 dark:bg-primary/20 dark:text-primary"
+                    : "border-border bg-content1 text-default-700 hover:border-primary/45 hover:bg-surface-subtle hover:text-foreground"
+                }`}
+                disabled={probing || inbounds.length === 0}
+                title="批量检测所有节点的连通性与延迟"
+                type="button"
+                onClick={runProbe}
+              >
+                {probing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {probing ? "检测中..." : "一键测连通"}
+              </button>
               {allTags.length > 0 && (
-                <div className="relative max-w-[8rem] shrink-0">
+                <div className="relative max-w-[8.5rem] shrink-0">
                   <select
                     aria-label="按标签筛选"
-                    className="h-8 w-full appearance-none truncate rounded-md bg-transparent pl-2.5 pr-8 text-sm text-default-500 outline-none hover:bg-default-100 hover:text-foreground"
+                    className="h-8 w-full appearance-none truncate rounded-lg border border-border bg-content1 pl-2.5 pr-7 text-xs text-default-600 outline-none hover:border-primary/40 hover:text-foreground"
                     value={activeTag}
                     onChange={(e) => setTagFilter(e.target.value)}
                   >
@@ -964,10 +1199,77 @@ export default function InboundPage() {
                       </option>
                     ))}
                   </select>
-                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-default-400" />
+                  <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-default-400" />
                 </div>
               )}
+              <div className="inline-flex h-8 items-center rounded-lg border border-border bg-content1 p-0.5">
+                <button
+                  aria-pressed={viewMode === "table"}
+                  className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors ${
+                    viewMode === "table"
+                      ? "bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                      : "text-default-500 hover:text-foreground"
+                  }`}
+                  title="高密度表格视图"
+                  type="button"
+                  onClick={() => setViewMode("table")}
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">表格</span>
+                </button>
+                <button
+                  aria-pressed={viewMode === "card"}
+                  className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors ${
+                    viewMode === "card"
+                      ? "bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                      : "text-default-500 hover:text-foreground"
+                  }`}
+                  title="自适应铺满卡片视图"
+                  type="button"
+                  onClick={() => setViewMode("card")}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">卡片</span>
+                </button>
+              </div>
             </PageToolbar>
+          )}
+
+          {/* 服务器快捷筛选胶囊条（对标图二顶部节点筛选条） */}
+          {!selectMode && nodeOptions.length > 1 && (
+            <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              <button
+                className={`h-7 rounded-lg border px-2.5 text-xs transition-all ${
+                  nodeFilter === ""
+                    ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                    : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                }`}
+                type="button"
+                onClick={() => setNodeFilter("")}
+              >
+                全部节点{" "}
+                <span className="font-mono text-[11px] opacity-75">
+                  {inbounds.length}
+                </span>
+              </button>
+              {nodeOptions.map(([id, name]) => (
+                <button
+                  key={id}
+                  className={`h-7 rounded-lg border px-2.5 text-xs transition-all ${
+                    nodeFilter === id
+                      ? "border-primary/50 bg-primary-100/90 font-medium text-primary-800 dark:bg-primary/20 dark:text-primary"
+                      : "border-border bg-content1 text-default-600 hover:border-primary/35 hover:text-foreground"
+                  }`}
+                  type="button"
+                  onClick={() => setNodeFilter(nodeFilter === id ? "" : id)}
+                >
+                  {name}{" "}
+                  <span className="font-mono text-[11px] opacity-70">
+                    {nodeCounts.get(id) ?? 0}
+                  </span>
+                </button>
+              ))}
+            </div>
           )}
 
           {selectMode && (
@@ -1070,43 +1372,34 @@ export default function InboundPage() {
                 )}
               </CardBody>
             </Card>
-          ) : !grouped ? (
+          ) : viewMode === "card" ? (
             <StaggerList className={gridClass}>
-              {filtered.map((i) => (
-                <StaggerItem key={i.id}>{renderInbound(i)}</StaggerItem>
+              {flatFiltered.map((i, idx) => (
+                <StaggerItem key={i.id}>{renderInbound(i, idx)}</StaggerItem>
               ))}
             </StaggerList>
           ) : (
-            <div>
-              {inboundGroups.map((g) => {
-                const id = `inbound:node:${g.key}`;
-                const folded = isCollapsed(id);
-                const off = g.items.filter((i) => !i.enabled).length;
-
-                return (
-                  <div key={g.key}>
-                    <GroupHeader
-                      collapsed={folded}
-                      count={g.items.length}
-                      extra={
-                        off > 0 ? (
-                          <Chip size="sm" variant="flat">
-                            {off} 个已停用
-                          </Chip>
-                        ) : undefined
-                      }
-                      title={g.title}
-                      unit="个入站"
-                      onToggle={() => toggleCollapsed(id)}
-                    />
-                    {!folded && (
-                      <div className={gridClass}>
-                        {g.items.map(renderInbound)}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+            <div className="overflow-x-auto rounded-xl border border-border bg-content1 shadow-[0_1px_2px_rgba(60,42,20,0.04)]">
+              <div className="min-w-[960px]">
+                <div
+                  className={`hidden border-b border-border bg-surface-header px-3 py-2 text-[11px] font-semibold text-default-600 ${INBOUND_TABLE_GRID}`}
+                >
+                  <div>状态</div>
+                  <div>节点名称 / 标签</div>
+                  <div>协议 / 端口</div>
+                  <div>服务器 / 内核</div>
+                  <div className="text-right">连通性 / 延迟</div>
+                  <div className="text-right">累计流量</div>
+                  <div className="text-right">快捷操作</div>
+                </div>
+                <StaggerList className={gridClass}>
+                  {flatFiltered.map((i, idx) => (
+                    <StaggerItem key={i.id}>
+                      {renderInbound(i, idx)}
+                    </StaggerItem>
+                  ))}
+                </StaggerList>
+              </div>
             </div>
           )}
         </>

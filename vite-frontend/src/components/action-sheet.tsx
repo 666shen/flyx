@@ -43,12 +43,12 @@ export function ActionSheet({
       classNames={{ base: modalBase }}
       isOpen={isOpen}
       placement="center"
-      size="md"
+      size="sm"
       onOpenChange={(open) => !open && onClose()}
     >
       <ModalContent>
-        <ModalHeader className="flex flex-col gap-0.5">
-          <h2 className="break-all text-base font-semibold">{title}</h2>
+        <ModalHeader closable className="flex flex-col gap-0.5">
+          <h2 className="break-all text-[15px] font-semibold">{title}</h2>
           {subtitle && (
             <div className="text-xs font-normal text-default-400">
               {subtitle}
@@ -58,7 +58,7 @@ export function ActionSheet({
         <ModalBody className="pb-0">
           {children}
           <div
-            className={`grid gap-2 border-t border-divider pt-4 ${
+            className={`grid gap-1.5 border-t border-divider pt-3 ${
               // Four or fewer fit on one row even on a phone.
               ordered.length <= 4 ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-4"
             }`}
@@ -66,8 +66,10 @@ export function ActionSheet({
             {ordered.map((a) => (
               <button
                 key={a.key}
-                className={`h-9 min-w-0 whitespace-nowrap rounded-md border border-divider px-1 text-sm transition-colors hover:border-default-400 hover:bg-default-50 disabled:pointer-events-none disabled:opacity-40 ${
-                  a.color === "danger" ? "text-danger" : "text-foreground"
+                className={`h-8 min-w-0 whitespace-nowrap rounded-lg border border-border bg-content1 px-1.5 text-xs font-medium transition-colors hover:border-primary/45 hover:bg-surface-subtle disabled:pointer-events-none disabled:opacity-40 ${
+                  a.color === "danger"
+                    ? "border-danger/30 text-danger hover:border-danger/50 hover:bg-danger-50"
+                    : "text-foreground"
                 }`}
                 disabled={a.disabled}
                 type="button"

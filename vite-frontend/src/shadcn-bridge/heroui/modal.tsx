@@ -89,25 +89,25 @@ type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "4xl" | "full";
 
 function mapSize(size: ModalSize | undefined) {
   if (size === "sm") {
-    return "max-w-md";
+    return "max-w-[380px]";
   }
   if (size === "lg") {
-    return "max-w-2xl";
+    return "max-w-[490px]";
   }
   if (size === "xl") {
-    return "max-w-3xl";
+    return "max-w-[540px]";
   }
   if (size === "2xl") {
-    return "max-w-5xl";
+    return "max-w-[560px]";
   }
   if (size === "4xl") {
-    return "max-w-6xl";
+    return "max-w-[740px]";
   }
   if (size === "full") {
-    return "w-[95vw] max-w-[95vw] h-[95vh] max-h-[95vh]";
+    return "w-[92vw] max-w-[1080px] h-[88vh] max-h-[88vh]";
   }
 
-  return "max-w-lg";
+  return "max-w-[440px]";
 }
 
 export interface ModalProps {
@@ -222,10 +222,10 @@ export function ModalContent({
         mapSize(resolvedSize),
         context?.classNames?.base,
         resolvedScrollBehavior === "outside"
-          ? "max-h-[90vh] overflow-y-auto scrollbar-hide"
+          ? "max-h-[86vh] overflow-y-auto scrollbar-hide"
           : "",
         resolvedScrollBehavior === "inside"
-          ? "max-h-[90vh] flex flex-col overflow-hidden [&_[data-slot=modal-body]]:min-h-0 [&_[data-slot=modal-body]]:flex-1 [&_[data-slot=modal-body]]:overflow-y-auto [&_[data-slot=modal-body]]:scrollbar-hide"
+          ? "max-h-[86vh] flex flex-col overflow-hidden [&_[data-slot=modal-body]]:min-h-0 [&_[data-slot=modal-body]]:flex-1 [&_[data-slot=modal-body]]:overflow-y-auto [&_[data-slot=modal-body]]:scrollbar-hide"
           : "",
         className,
       )}
@@ -281,8 +281,8 @@ export function ModalHeader({
     <DialogTitle asChild>
       <div
         className={cn(
-          "text-lg font-semibold",
-          closable && "relative pr-10",
+          "border-b border-divider/80 pb-2.5 text-[15px] font-semibold tracking-tight text-foreground [&_h2]:text-[15px] [&_h2]:font-semibold [&_p]:text-xs [&_p]:font-normal",
+          closable && "relative pr-8",
           context?.classNames?.header,
           className,
         )}
@@ -293,11 +293,11 @@ export function ModalHeader({
         {closable && (
           <button
             aria-label="关闭"
-            className="absolute -right-1.5 -top-1 rounded-full p-1.5 text-default-500 transition-colors hover:bg-default-100 hover:text-foreground"
+            className="absolute -right-1 -top-1 rounded-lg p-1 text-default-500 transition-colors hover:bg-default-100 hover:text-foreground"
             type="button"
             onClick={() => context?.onClose()}
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         )}
       </div>
@@ -313,7 +313,7 @@ export function ModalBody({
 
   return (
     <div
-      className={cn("space-y-4", context?.classNames?.body, className)}
+      className={cn("space-y-3 text-sm", context?.classNames?.body, className)}
       data-slot="modal-body"
       {...props}
     />
@@ -329,7 +329,7 @@ export function ModalFooter({
   return (
     <div
       className={cn(
-        "mt-4 flex flex-wrap justify-end gap-2",
+        "mt-1 flex flex-wrap justify-end gap-2 border-t border-divider/80 pt-3",
         context?.classNames?.footer,
         className,
       )}
