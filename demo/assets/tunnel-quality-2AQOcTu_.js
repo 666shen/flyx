@@ -1,0 +1,1 @@
+var e=`monitor_tunnel_quality_interval_sec`,t=3600,n=e=>{let t=Number(e);return Number.isInteger(t)&&t>=1&&t<=3600?t:1},r=e=>{let n=e.trim();if(!n)return`请输入探测间隔`;let r=Number(n);return Number.isInteger(r)?r<1||r>3600?`探测间隔必须在 1 到 ${t} 秒之间`:null:`探测间隔必须是整数`},i=e=>e===1?`每秒`:`每 ${e} 秒`;export{r as a,i,e as n,n as r,t};

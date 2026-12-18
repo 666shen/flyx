@@ -1,0 +1,1 @@
+import{Gr as e}from"./index-CF7SjGym.js";var t=e(`chevron-down`,[[`path`,{d:`m6 9 6 6 6-6`,key:`qrunsl`}]]);export{t};
