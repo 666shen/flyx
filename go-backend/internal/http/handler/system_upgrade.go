@@ -538,8 +538,20 @@ func (h *Handler) downloadReleaseAsset(version, filename string) ([]byte, error)
 		}
 		return body, nil
 	}
+	directURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", strings.TrimRight(systemUpgradeReleaseBaseURL, "/"), githubRepo, version, filename)
 	url := h.buildSystemUpgradeDownloadURL(version, filename)
 	client := &http.Client{Timeout: 60 * time.Second}
+
+	body, err := fetchUpgradeComposeAsset(client, url, filename)
+	if err != nil && url != directURL {
+		if fallbackBody, fallbackErr := fetchUpgradeComposeAsset(client, directURL, filename); fallbackErr == nil {
+			return fallbackBody, nil
+		}
+	}
+	return body, err
+}
+
+func fetchUpgradeComposeAsset(client *http.Client, url, filename string) ([]byte, error) {
 	resp, err := systemUpgradeHTTPGet(client, url)
 	if err != nil {
 		return nil, fmt.Errorf("下载%s失败: %v", filename, err)
@@ -547,7 +559,7 @@ func (h *Handler) downloadReleaseAsset(version, filename string) ([]byte, error)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("下载%s返回 %d: %s", filename, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("下载%s返回 %s", filename, sanitizeUpgradeHTTPError(resp.StatusCode, body))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSystemUpgradeComposeAssetBytes+1))
 	if err != nil {
@@ -556,10 +568,33 @@ func (h *Handler) downloadReleaseAsset(version, filename string) ([]byte, error)
 	if len(body) > maxSystemUpgradeComposeAssetBytes {
 		return nil, fmt.Errorf("下载%s过大", filename)
 	}
-	if len(bytes.TrimSpace(body)) == 0 {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
 		return nil, fmt.Errorf("下载%s内容为空", filename)
 	}
+	if looksLikeHTML(trimmed) || !bytes.Contains(trimmed, []byte("services:")) {
+		return nil, fmt.Errorf("下载%s内容无效（非有效的 docker-compose 配置）", filename)
+	}
 	return body, nil
+}
+
+func looksLikeHTML(body []byte) bool {
+	prefix := strings.ToLower(strings.TrimSpace(string(body[:min(len(body), 64)])))
+	return strings.HasPrefix(prefix, "<!doctype") || strings.HasPrefix(prefix, "<html")
+}
+
+func sanitizeUpgradeHTTPError(statusCode int, body []byte) string {
+	if statusCode == http.StatusTooManyRequests {
+		return "429（请求被限流，请关闭公共 GitHub 加速或配置 GITHUB_TOKEN 后重试）"
+	}
+	text := strings.TrimSpace(string(body))
+	if text == "" || looksLikeHTML(body) {
+		return fmt.Sprintf("%d %s", statusCode, http.StatusText(statusCode))
+	}
+	if len(text) > 160 {
+		text = text[:160] + "..."
+	}
+	return fmt.Sprintf("%d: %s", statusCode, text)
 }
 
 func releasesForChannel(releases []githubRelease, channel string) []systemUpgradeReleaseData {

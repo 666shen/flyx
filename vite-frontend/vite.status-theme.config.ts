@@ -26,7 +26,8 @@ export default defineConfig({
   },
   server: {
     port: 3001,
-    host: "0.0.0.0",
+    // Bind localhost by default so the dev server is not exposed on public interfaces.
+    host: process.env.VITE_HOST || "127.0.0.1",
     fs: { allow: [__dirname] },
     proxy: {
       "/api": process.env.FLYX_BACKEND || "http://127.0.0.1:6365",

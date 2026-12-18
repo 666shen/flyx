@@ -85,6 +85,7 @@ type Handler struct {
 	// regionNudge asks the region loop to look at the nodes again now.
 	regionNudge       chan struct{}
 	statusThemeChoice statusThemeChoiceCache
+	loginLimiter      loginFailureLimiter
 }
 
 const monitorTunnelQualityEnabledConfigKey = "monitor_tunnel_quality_enabled"
@@ -455,20 +456,30 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	clientKey := authRateLimitKey(r)
+	now := time.Now()
+	if !h.loginLimiter.allow(clientKey, now) {
+		response.WriteJSON(w, response.Err(429, "登录失败次数过多，请稍后再试"))
+		return
+	}
+
 	user, err := h.repo.GetUserByUsername(req.Username)
 	if err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
 	if user == nil {
+		h.loginLimiter.recordFailure(clientKey, now)
 		response.WriteJSON(w, response.ErrDefault("账号或密码错误"))
 		return
 	}
 	passwordMatched, passwordWasLegacy := security.VerifyPassword(user.Pwd, req.Password)
 	if !passwordMatched {
+		h.loginLimiter.recordFailure(clientKey, now)
 		response.WriteJSON(w, response.ErrDefault("账号或密码错误"))
 		return
 	}
+	h.loginLimiter.reset(clientKey)
 	if user.Status == 0 {
 		response.WriteJSON(w, response.ErrDefault("账号被停用"))
 		return
@@ -682,22 +693,36 @@ func (h *Handler) openAPISubStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clientKey := authRateLimitKey(r)
+	now := time.Now()
+	if !h.loginLimiter.allow(clientKey, now) {
+		response.WriteJSON(w, response.Err(429, "鉴权失败次数过多，请稍后再试"))
+		return
+	}
+
 	user, err := h.repo.GetUserByUsername(username)
 	if err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
 	if user == nil {
+		h.loginLimiter.recordFailure(clientKey, now)
 		response.WriteJSON(w, response.ErrDefault("鉴权失败"))
 		return
 	}
 	passwordMatched, passwordWasLegacy := security.VerifyPassword(user.Pwd, password)
 	if !passwordMatched {
+		h.loginLimiter.recordFailure(clientKey, now)
 		response.WriteJSON(w, response.ErrDefault("鉴权失败"))
 		return
 	}
+	h.loginLimiter.reset(clientKey)
 	if user.Status == 0 {
 		response.WriteJSON(w, response.ErrDefault("账号被停用"))
+		return
+	}
+	if user.RoleID == 0 && h.adminPasswordLoginDisabled() {
+		response.WriteJSON(w, response.ErrDefault("已禁止密码登录"))
 		return
 	}
 	if passwordWasLegacy {

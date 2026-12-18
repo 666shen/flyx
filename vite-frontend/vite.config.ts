@@ -59,7 +59,9 @@ export default defineConfig({
   },
   server: {
     port: 3000,
-    host: "0.0.0.0",
+    // Bind localhost by default so the dev server is not exposed on public interfaces.
+    // Set VITE_HOST=0.0.0.0 only on trusted LAN / SSH tunnel setups.
+    host: process.env.VITE_HOST || "127.0.0.1",
   },
   build: {
     outDir: "dist",

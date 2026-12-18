@@ -2,9 +2,25 @@ packages:
   - '.'
 
 overrides:
-  '@babel/plugin-transform-modules-systemjs': 7.29.4
-  fast-uri: 3.1.2
-  serialize-javascript: 7.0.5
+  '@babel/core': '^7.29.21'
+  '@babel/plugin-transform-modules-systemjs': '^7.29.4'
+  'brace-expansion@>=1 <2': '^1.1.17'
+  'brace-expansion@>=2 <3': '^2.1.2'
+  'brace-expansion@>=3 <5.1.6': '^5.1.6'
+  browserslist: '^4.28.7'
+  cross-spawn: '^7.1.1'
+  fast-uri: '^3.1.6'
+  follow-redirects: '^1.16.2'
+  form-data: '^4.0.7'
+  js-yaml: '^4.3.3'
+  nanoid: '^3.3.18'
+  postcss: '^8.5.35'
+  'semver@>=6 <7': '^6.3.2'
+  'semver@>=7 <7.8.6': '^7.8.6'
+  serialize-javascript: '^7.0.5'
+  source-map-js: '^1.2.2'
+  'tar@>=7 <7.5.21': '^7.5.21'
+  workbox-build: '^7.4.1'
 
 allowBuilds:
   '@tailwindcss/oxide': true
